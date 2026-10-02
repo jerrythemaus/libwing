@@ -49,6 +49,12 @@
 
 ### Fixed
 
+- Package metadata now declares `license = "Apache-2.0"`, matching the `LICENSE` file that has
+  shipped since the initial commit. The `MIT` value arrived with the C++ to Rust port and never
+  had a matching license text. Files changed in this fork relative to
+  `dannydulai/libwing` are recorded in this change log and in `PROVENANCE.md`, which is the
+  fork's statement of modification under Apache-2.0 section 4(b).
+
 - `reconnect` no longer deadlocks against `keep_alive` on another clone.
 - `reconnect` keeps the known firmware when its re-probe gets no reply.
 - `dump_subtree` no longer fails on a model the embedded map does not know (newer
