@@ -88,7 +88,7 @@ constitute hardware evidence; see [COVERAGE.md](COVERAGE.md).
 ## [propmap.bin](src/propmap.bin), [empty-propmap.rs](src/empty-propmap.rs), and [propmap.jsonl](propmap.jsonl)
 
 This library includes a very large mapping of property names, IDs, types, and
-parent IDs in `propmap.bin`. It carries 72,383 entries (the full per-model
+parent IDs in `propmap.bin`. It carries 72,615 entries (the full per-model
 dynamic sweep — see below) and adds about 6MB to your binary. It is read in
 place: opening it costs about 1MB of RAM and no startup time, and a definition
 is parsed the first time it is looked up.
@@ -127,8 +127,9 @@ this. The `empty-propmap.rs` file is used automatically when this feature is
 disabled.
 
 The embedded `src/propmap.bin`/`src/propmap.jsonl` in this repo are generated
-from the full sweep at `propmap.jsonl` (72,383 entries), captured from a WING
-Rack (24 local in / 8 out) running firmware **3.1** — the pinned baseline the
+from the full sweep at `propmap.jsonl` (72,615 entries), captured from a WING
+Rack (24 local in / 8 out) running firmware **3.1** with the **3.1.1** schema
+changes merged in (see [PROVENANCE.md](PROVENANCE.md)) — 3.1.1 is the pinned baseline the
 library reports via `libwing::FIRMWARE_BASELINE` and checks connected consoles
 against (`Schema::staleness`). Source provenance and known data caveats are
 recorded in [PROVENANCE.md](PROVENANCE.md); per-surface implementation status
@@ -173,7 +174,7 @@ to a specific mixer. It opens a GUI and connects to the console.
 ## wingschema utility
 
 **wingschema** will request every property schema and save them to two files.
-As of the pinned 3.1 WING Rack sweep, there are 72,383 entries. See above about
+As of the pinned 3.1.1 WING Rack map, there are 72,615 entries. See above about
 more information about the two files as well as how you can use this to update
 the property map in the library. The live sweep is destructive (it flips every
 model selector); it warns, snapshots the selectors, and restores them

@@ -64,7 +64,7 @@ fn assert_confirmed(
 
 #[test]
 fn matching_firmware_is_current() {
-    assert_eq!(Schema::staleness("3.1"), Staleness::Current);
+    assert_eq!(Schema::staleness("3.1.1"), Staleness::Current);
 }
 
 #[test]
@@ -76,20 +76,22 @@ fn newer_console_firmware_is_map_older() {
 #[test]
 fn older_console_firmware_is_map_newer() {
     assert_eq!(Schema::staleness("3.0"), Staleness::MapNewer);
+    assert_eq!(Schema::staleness("3.1"), Staleness::MapNewer);
 }
 
 // --- version-compare edge cases ---
 
 #[test]
 fn trailing_zero_segment_is_still_current() {
-    // "3.1" == "3.1.0": a missing trailing segment compares as 0.
-    assert_eq!(Schema::staleness("3.1.0"), Staleness::Current);
+    // "3.1.1" == "3.1.1.0": a missing trailing segment compares as 0.
+    assert_eq!(Schema::staleness("3.1.1.0"), Staleness::Current);
 }
 
 #[test]
 fn suffix_after_leading_digits_is_ignored() {
-    // "1-beta2" parses as 1, suffix dropped -- same as plain "3.1".
-    assert_eq!(Schema::staleness("3.1-beta2"), Staleness::Current);
+    // "1-0-g054c7f4b:release" parses as 1, suffix dropped -- the exact string a
+    // WING Rack on 3.1.1 reports for `/$syscfg/$firmware`.
+    assert_eq!(Schema::staleness("3.1.1-0-g054c7f4b:release"), Staleness::Current);
 }
 
 #[test]
@@ -131,7 +133,7 @@ fn malformed_later_segments_are_unknown() {
 #[cfg(feature = "propmap")]
 fn metadata_reports_pinned_baseline_and_entry_count() {
     let meta = Schema::metadata();
-    assert_eq!(meta.firmware_baseline, "3.1");
+    assert_eq!(meta.firmware_baseline, "3.1.1");
     assert_eq!(meta.entry_count, WingConsole::propmap_len());
     assert!(meta.entry_count > 0);
     assert!(!meta.source.is_empty());

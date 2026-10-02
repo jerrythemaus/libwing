@@ -21,22 +21,27 @@ as link/checksum only.
 
 ## Schema sweep dataset
 
-- **`propmap.jsonl`** (crate root) — full dynamic per-model sweep, 60,748 rows
-  - SHA-256: `4b0fc20150247a45c2d27f7d49831722bb29445896a6061ffd1bfd51f847853a`
+- **`propmap.jsonl`** (crate root) — full dynamic per-model sweep, 72,615 rows
+  - SHA-256: `ac6cc6056d29eae785d830d4f3da5df3361e9ef2f31a28875808cab78609a6e6`
   - Source: destructive `wingschema` crawl of a Behringer WING Rack. The
     model attribution is fingerprinted from the data itself: the sweep carries
     24 local inputs (`/io/in/LCL/1..24`) and 8 local outputs — the WING
     Rack's physical I/O complement (full WING and Compact have 8 local ins).
-  - Firmware baseline: **3.1** (`libwing::FIRMWARE_BASELINE`); the sweep
-    contains the 3.1-added DEQ dual-band dynamic EQ (`/ch/1/gate/DEQ/*`),
-    so it cannot predate 3.1. (An older README note attributed the previous
-    35k-row default-only map to a Wing Compact on 3.0.5 — that claim applied
-    to the superseded map, not this sweep.)
-  - Known completeness caveat: the 3.1 release notes also list Even 88-Comp,
-    LMT Compressor, and One Knob Compressor plugins; those model tokens are
-    **absent** from this sweep. Either the sweep predates a point release that
-    shipped them or they live outside the swept subtrees — re-sweep against a
-    3.1 console to close this (tracked in `COVERAGE.md`).
+  - Firmware baseline: **3.1.1** (`libwing::FIRMWARE_BASELINE`). The rows are
+    the 3.1 sweep with the 3.1.1 schema changes merged in from a second
+    crawl of the same WING Rack on 3.1.1 (`3.1.1-0-g054c7f4b:release`,
+    2026-10-02). Ids are identical on every common path. Merged in: StageConnect
+    inputs gained head-amp leaves (`/io/in/SC/N/{g,vph,$ha,rmt,$ract,$rdest,rcvc}`);
+    `$ha` widened to 0..6 on every input family; DUCK hold is 30..30000 ms,
+    241 steps (was 4..4000, 121); the eight `/$ctl/midi/en*` enables split into
+    `usb*` and `din*` pairs. Left at their 3.1 values: leaves whose definition
+    is console state rather than firmware — channel `$g`/`$vph` mirrors (they
+    follow the channel's source), send `pan` read-only (follows `busmono`),
+    `dyn`/`gate` `gain`/`mix` read-only (follows the model), `in/set/dly` unit
+    (follows `dlymode`), and live list contents.
+  - Model coverage: the 3.1 sweep and the 3.1.1 crawl carry the same model
+    lists, including Even 88-Comp (`E88C`), LMT Compressor (`LMT`) and One
+    Knob Compressor (`ONEC`) in both gate and dynamics slots.
   - `src/propmap.jsonl` + `src/propmap.bin` are generated from this file via
     `cargo run --example wingschema -- embed propmap.jsonl`; the
     `propmap_consistency` suite enforces field-for-field fidelity.

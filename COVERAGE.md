@@ -55,10 +55,11 @@ I/O-dependent surfaces are known-good for the WING Rack only.
 
 ## Known data caveats
 
-- The 3.1 release notes list Even 88-Comp, LMT Compressor, and One Knob
-  Compressor; their model tokens are absent from the current sweep — re-sweep
-  against a 3.1 console to close (see `PROVENANCE.md`).
-- Firmware newer than 3.1 will trip `Schema::staleness` → use `LiveSchema`
+- The map is the 3.1 sweep with the 3.1.1 schema changes merged in (see
+  `PROVENANCE.md`). A console on 3.1 reports `Staleness::MapNewer`: the map
+  describes StageConnect head amps and the USB/DIN MIDI enables, which that
+  console does not have.
+- Firmware newer than 3.1.1 will trip `Schema::staleness` → use `LiveSchema`
   refresh for drifted subtrees.
 
 ## Deferred surfaces (origin scope boundaries — untouched)
