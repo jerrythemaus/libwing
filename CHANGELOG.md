@@ -6,6 +6,11 @@
 
 - Removed the C API, `libwing.h`, public FFI handle types, and `cdylib` output;
   libwing now exposes only its Rust API.
+- Source (`0xA7`) and output (`0xA8`) meters are whole groups with per-group word counts
+  (`SOURCE_GROUP_WORDS`, 18 groups; `OUTPUT_GROUP_WORDS`, 11 groups), not 8 words each:
+  `MeterFrameEntry::Source`/`Output` hold a `Vec<i16>`, `SOURCE_WORDS`/`OUTPUT_WORDS` are
+  gone, and `Meter::Source` accepts 1-18 (was 1-16). Observed in the WING 3.1.1 firmware
+  (static analysis + emulator); not hardware-verified.
 - `NodeDump` gains a public `unknown_models` field; struct literals must set it (or
   use `..Default::default()`).
 - `dump_subtree` now captures StringEnum leaves (including model selectors) as
@@ -16,6 +21,10 @@
 - `request_meter` rejects out-of-family meter indices instead of sending them;
   see `Meter::wire` in `src/console.rs` for the family ranges. `Meter::Monitor`
   and `Meter::Rta` have no index.
+- `osc::WingOscClient::request` also accepts a `/*` answer for `/?` and for requests
+  with a single `,s` argument: WING 3.1.1 firmware (static analysis + emulator) answers
+  the identity, node text commands and `BUFFER OVERFLOW` there. Such a `/*` no longer
+  lands in `take_unsolicited`.
 - `osc::WingOscClient::request_with_policy` sends a relative write (`osc::toggle`,
   i.e. any single `,i -1` argument) exactly once and returns `OscError::Timeout`, not
   `OscError::RetriesExhausted`, when its reply is lost: a retry would toggle back.
@@ -34,6 +43,19 @@
 
 ### Added
 
+- `dyn_gr_db`: per-model dB decode of the strip meters' gate/dyn gain-reduction words (all 32
+  gate/dyn models), observed in the WING 3.1.1 firmware; not hardware-verified beyond one COMP point.
+
+- `rta_band_hz`: centre frequency of each of the 120 RTA bands (semitones at A = 440 Hz,
+  20.6 Hz to 19.9 kHz), observed in the WING 3.1.1 firmware; not hardware-verified.
+
+- `osc::MAX_RECV_BYTES` (65,507): `WingOscClient` now receives whole datagrams up to
+  that size; WING 3.1.1 firmware answers node `?`/`#`/`*` text of up to ~32 KB in one
+  IP-fragmented datagram, which the old 32 KB buffer could truncate.
+- OSC docs: firmware-derived (WING 3.1.1, static analysis + emulator) notes on `,i`
+  writes (ignored on float parameters, one step low on integers with a negative
+  minimum; use `osc::set_float`), two-step-only `,i -1` toggles, subscription
+  ownership/expiry/no-echo, `#HEX` path segments and requests that get no answer.
 - `Error::Reconnecting`: an operation was interrupted by a reconnect on
   another clone. Retry it; do not reconnect again.
 - `WingNodeData::string_enum_item`: resolves a StringEnum value sent either as an
@@ -49,6 +71,15 @@
 
 ### Fixed
 
+- Package metadata now declares `license = "Apache-2.0"`, matching the `LICENSE` file that has
+  shipped since the initial commit. The `MIT` value arrived with the C++ to Rust port and never
+  had a matching license text. Files changed in this fork relative to
+  `dannydulai/libwing` are recorded in this change log and in `PROVENANCE.md`, which is the
+  fork's statement of modification under Apache-2.0 section 4(b).
+
+- `reconnect` counts a session the console closes within 100 ms as a failed attempt. A WING
+  that is shutting down accepts and closes every connection at once; `reconnect` used to
+  report success, so a read-fail/reconnect loop spun without backoff.
 - `reconnect` no longer deadlocks against `keep_alive` on another clone.
 - `reconnect` keeps the known firmware when its re-probe gets no reply.
 - `dump_subtree` no longer fails on a model the embedded map does not know (newer
@@ -94,6 +125,15 @@
 - Property-map lookups use FNV-1a instead of SipHash and borrow the embedded path strings
   instead of allocating one `String` per entry (`name_to_id` 10 -> 7 ns, id lookups
   14 -> 8 ns, map build about 20% faster). Meter frames decode about 2x faster.
+
+### Documentation
+
+- WING 3.1.1 server behaviour (static analysis + emulator, not hardware-verified) on
+  `connect`, `reconnect`, `set_int`, the `native` module and `safety`: 24 connections (the
+  25th is reset), SHUTDOWN closes every connection, `/$syscfg/tcplock` has no effect, only
+  channels 1 and 3 are served, token `0xe0` is a no-op, integer writes to float parameters
+  are converted, change events reach every client (followers also the sender), and values
+  read right after boot can be defaults.
 
 ## [2.0.0] - 2026-07-05
 

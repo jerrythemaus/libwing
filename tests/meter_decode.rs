@@ -1,10 +1,14 @@
 //! Fixture-driven coverage for the typed meter decode layer (U8, R5).
 //!
 //! **Provenance:** every fixture here is *spec-derived* (WING Remote Protocols V3.1-03, pages
-//! 98-99 and 122-124), not captured from a physical WING Rack — hardware verification is
-//! pending (see `libwing::meters` module docs).
+//! 98-99 and 122-124), except the source/output group sizes, which are firmware-derived; none
+//! is captured from a physical WING Rack — hardware verification is pending (see
+//! `libwing::meters` module docs).
 
-use libwing::{decode_frame, ChannelMeter, ChannelMeterV2, Error, Meter, MeterFrameEntry};
+use libwing::{
+    decode_frame, meter_word_count, ChannelMeter, ChannelMeterV2, Error, Meter, MeterFrameEntry,
+    OUTPUT_GROUP_WORDS, SOURCE_GROUP_WORDS,
+};
 
 /// A synthetic 8-word channel/aux/bus/main/matrix object: input L/R, output L/R, gate key/gain,
 /// dyn key/gain, offset by `base` so distinct objects in a multi-meter frame are distinguishable.
@@ -128,8 +132,10 @@ fn decodes_channel_v2_family() {
 fn decodes_dca_source_output_and_monitor_families() {
     let mut raw = Vec::new();
     raw.extend_from_slice(&[1, 2, 3, 4]); // dca
-    raw.extend_from_slice(&[10, 20, 30, 40, 50, 60, 70, 80]); // source
-    raw.extend_from_slice(&[11, 21, 31, 41, 51, 61, 71, 81]); // output
+    let source: Vec<i16> = (0..24).collect(); // source group 1 (local ins): 24 values
+    let output: Vec<i16> = (100..108).collect(); // output group 1 (local outs): 8 values
+    raw.extend_from_slice(&source);
+    raw.extend_from_slice(&output);
     raw.extend_from_slice(&[1, 2, 3, 4, 5, 6]); // monitor
 
     let entries = decode_frame(
@@ -152,14 +158,8 @@ fn decodes_dca_source_output_and_monitor_families() {
         }
         other => panic!("expected Dca, got {other:?}"),
     }
-    assert_eq!(
-        entries[1],
-        MeterFrameEntry::Source([10, 20, 30, 40, 50, 60, 70, 80])
-    );
-    assert_eq!(
-        entries[2],
-        MeterFrameEntry::Output([11, 21, 31, 41, 51, 61, 71, 81])
-    );
+    assert_eq!(entries[1], MeterFrameEntry::Source(source));
+    assert_eq!(entries[2], MeterFrameEntry::Output(output));
     match &entries[3] {
         MeterFrameEntry::Monitor(m) => {
             assert_eq!(m.solo_l, 1);
@@ -167,4 +167,37 @@ fn decodes_dca_source_output_and_monitor_families() {
         }
         other => panic!("expected Monitor, got {other:?}"),
     }
+}
+
+/// Source/output entries are whole groups with per-group word counts (observed in the WING
+/// 3.1.1 firmware, static analysis + emulator; not hardware-verified).
+#[test]
+fn source_and_output_groups_have_per_group_word_counts() {
+    assert_eq!(meter_word_count(&Meter::Source(3)), 48); // AES50 A
+    assert_eq!(meter_word_count(&Meter::Source(13)), 2); // oscillator
+    assert_eq!(meter_word_count(&Meter::Source(18)), 4);
+    assert_eq!(meter_word_count(&Meter::Output(10)), 4); // USB recorder
+    assert_eq!(meter_word_count(&Meter::Output(11)), 2); // AES/EBU
+    assert_eq!(SOURCE_GROUP_WORDS.iter().sum::<usize>(), 540);
+    assert_eq!(OUTPUT_GROUP_WORDS.iter().sum::<usize>(), 374);
+
+    // A zero peak reads -32512 (-127 dB).
+    let raw: Vec<i16> = vec![-32512; 2 + 4];
+    let entries = decode_frame(&[Meter::Source(13), Meter::Output(10)], &raw).unwrap();
+    assert_eq!(entries[0], MeterFrameEntry::Source(vec![-32512; 2]));
+    assert_eq!(entries[1], MeterFrameEntry::Output(vec![-32512; 4]));
+}
+
+#[test]
+fn dyn_gr_db_scales_by_model() {
+    use libwing::dyn_gr_db;
+    assert_eq!(dyn_gr_db("GATE", 256), Some(60.0));
+    assert_eq!(dyn_gr_db("COMP", 256), Some(20.0));
+    assert!((dyn_gr_db("COMP", 145).unwrap() - 11.33).abs() < 0.01); // hardware point
+    assert_eq!(dyn_gr_db("E88", 640), Some(50.0));
+    assert_eq!(dyn_gr_db("D241G", 0), Some(1.0));
+    assert_eq!(dyn_gr_db("76LA", -256), Some(20.0));
+    assert_eq!(dyn_gr_db("DEQ", 256), Some(-15.0)); // boost
+    assert_eq!(dyn_gr_db("WARM", 100), None);
+    assert_eq!(dyn_gr_db("3CMP", 0), None);
 }

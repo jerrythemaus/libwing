@@ -68,7 +68,9 @@ pub enum Meter {
     Matrix(u8),
     Dca(u8),
     Fx(u8),
+    /// A whole source group, 1-18 (see [`SOURCE_GROUP_WORDS`](crate::SOURCE_GROUP_WORDS)).
     Source(u8),
+    /// A whole output group, 1-11 (see [`OUTPUT_GROUP_WORDS`](crate::OUTPUT_GROUP_WORDS)).
     Output(u8),
     Monitor,
     Rta,
@@ -93,7 +95,7 @@ impl Meter {
             Meter::Matrix(n) => (0xa4, n, 8),
             Meter::Dca(n) => (0xa5, n, 16),
             Meter::Fx(n) => (0xa6, n, 16),
-            Meter::Source(n) => (0xa7, n, 16),
+            Meter::Source(n) => (0xa7, n, 18),
             Meter::Output(n) => (0xa8, n, 11),
             Meter::Monitor => (0xa9, 0, 0),
             Meter::Rta => (0xaa, 0, 0),
@@ -267,6 +269,28 @@ pub struct SessionGap {
     pub state_may_have_changed: bool,
 }
 
+/// Whether the peer closed (FIN or reset) a fresh session within 100 ms. A WING that is
+/// shutting down (SHUTDOWN) accepts a connection and closes it at once; counting that as a
+/// failed attempt makes [`WingConsole::reconnect`] back off and give up instead of reporting
+/// a session that is already dead. The read timeout is reset by the next `read`.
+fn closed_at_once(stream: &TcpStream) -> bool {
+    if stream
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .is_err()
+    {
+        return true;
+    }
+    match stream.peek(&mut [0u8; 1]) {
+        Ok(n) => n == 0,
+        Err(e) => !matches!(
+            e.kind(),
+            std::io::ErrorKind::WouldBlock
+                | std::io::ErrorKind::TimedOut
+                | std::io::ErrorKind::Interrupted
+        ),
+    }
+}
+
 /// Result of a successful [`WingConsole::reconnect`].
 #[derive(Clone, Debug)]
 pub struct ReconnectOutcome {
@@ -329,7 +353,11 @@ struct _WingConsoleMeters {
 ///   the meter path*: [`read_meters`](Self::read_meters) and [`request_meter`](Self::request_meter)
 ///   both check and re-arm it internally. A caller that calls `request_meter` once and then
 ///   stops calling `read_meters` (e.g. a paused meter UI) lets the subscription lapse
-///   server-side, since nothing is re-arming the timer on its behalf.
+///   server-side, since nothing is re-arming the timer on its behalf. The 3 s cadence is
+///   well inside the console's window: in the WING 3.1.1 firmware (static analysis +
+///   emulator, not hardware-verified) a list streams one datagram every 48 ms while it was
+///   requested or renewed in the last 7 s (the spec says 5 s); see [`crate::meters`] for
+///   the list limits.
 /// - Both have a public escape hatch -- [`keep_alive`](Self::keep_alive) and
 ///   [`keep_alive_meters`](Self::keep_alive_meters) -- for callers who own a loop that isn't
 ///   `read()`/`read_meters()` itself (e.g. a UI thread idling with no pending requests) and
@@ -427,6 +455,21 @@ impl WingConsole {
         Ok(results)
     }
 
+    /// Connects to the console at `host_or_ip` (port 2222), or to the first console
+    /// [`scan`](Self::scan) finds when `None`.
+    ///
+    /// Console behaviour, observed in WING 3.1.1 firmware (static analysis + emulator, not
+    /// hardware-verified):
+    /// - It serves 24 native connections; the 25th is reset.
+    /// - While it shuts down (SHUTDOWN) it drops every client and closes new connections at
+    ///   once, so connecting or [`reconnect`](Self::reconnect)ing then fails repeatedly.
+    /// - `/$syscfg/tcplock` (SETUP NETWORK's TCP lock) has no effect: clients can still
+    ///   connect, read and write with it on.
+    /// - A change is reported to every client; a write by this client comes back to it only
+    ///   for followers (`$fdr`, `$mute`).
+    /// - Right after power-on it may answer from its default parameter tree before loading
+    ///   the saved state (seen in the emulator only), so values read right after boot can be
+    ///   defaults.
     pub fn connect(host_or_ip: Option<&str>) -> Result<Self> {
         // Discovery's broadcast scan reply already carries firmware; reuse it
         // instead of re-probing. Connecting to an explicit IP has no such
@@ -626,6 +669,10 @@ impl WingConsole {
     /// with it; see [`SessionGap::meters_invalidated`] -- callers must call
     /// [`request_meter`](Self::request_meter) again to resume metering.
     ///
+    /// A console that is shutting down accepts a connection and closes it at once; an attempt
+    /// whose session is closed within 100 ms counts as failed, so `reconnect` backs off and
+    /// gives up instead of returning a dead session.
+    ///
     /// Concurrent calls on several clones are coalesced: a call that had to wait for another
     /// clone's reconnect to finish returns that session instead of replacing it again, with
     /// [`ReconnectOutcome::attempts`] `== 0`.
@@ -656,7 +703,13 @@ impl WingConsole {
         let mut backoff = policy.initial_backoff;
         let mut last_err = Error::ConnectionError;
         for attempt in 1..=policy.max_attempts {
-            match Self::handshake_streams(addr) {
+            match Self::handshake_streams(addr).and_then(|streams| {
+                if closed_at_once(&streams.1) {
+                    Err(Error::ConnectionError)
+                } else {
+                    Ok(streams)
+                }
+            }) {
                 Ok((wsock, rsock)) => {
                     let firmware = Self::probe_firmware(addr.ip(), self.firmware_probe_port);
                     // Close the old read half to wake a clone blocked in `read()`.
@@ -975,9 +1028,10 @@ impl WingConsole {
         Ok(())
     }
 
-    /// read_meters() will call this as needed, but if you don't call read_meters() then the Wing Console will
-    /// hang up the connection after a 5 seconds of no activity. You should call this yourself
-    /// periodically if you are not calling read_meters().
+    /// read_meters() will call this as needed, but if you don't call read_meters() then the
+    /// console stops the meter stream once the list was neither requested nor renewed for its
+    /// timeout (spec: 5 s; WING 3.1.1 firmware: 7 s). Call this yourself periodically if you
+    /// are not calling read_meters().
     pub fn keep_alive_meters(&mut self) -> Result<()> {
         self.ensure_stream_usable()?;
         self._keep_alive_meters(&mut self.mtrs.clone().lock_recover())
@@ -1517,6 +1571,9 @@ impl WingConsole {
         Ok(())
     }
 
+    /// Writes an integer to node `id`. In WING 3.1.1 firmware (static analysis + emulator) an
+    /// integer written to a float parameter is converted to float, and on an enumerated float
+    /// ("fenum") the nearest item is taken.
     pub fn set_int(&mut self, id: i32, value: i32) -> Result<()> {
         self.ensure_stream_usable()?;
         let buf = Self::set_int_message(id, value)?;
@@ -2726,7 +2783,7 @@ mod tests {
             Meter::Matrix(9),
             Meter::Dca(17),
             Meter::Fx(17),
-            Meter::Source(17),
+            Meter::Source(19),
             Meter::Output(12),
             Meter::Channel2(41),
             Meter::Aux2(9),
@@ -3379,6 +3436,29 @@ mod tests {
     }
 
     #[test]
+    fn meter_port_byte_0xdf_is_escaped_in_subscribe_and_keepalive() {
+        let (mut console, _sender, _addr, mut server) = live_meter_console();
+        console.mtrs.lock_recover().meters.as_mut().unwrap().port = 0xdf01;
+        console.mtrs.lock_recover().active_meter_id = None;
+        console.request_meter(&[Meter::Channel(1)]).unwrap();
+        console.mtrs.lock_recover().keep_alive_meters_timer = Instant::now();
+        console.keep_alive_meters().unwrap();
+
+        server
+            .set_read_timeout(Some(Duration::from_millis(200)))
+            .unwrap();
+        let mut bytes = Vec::new();
+        let mut buf = [0u8; 256];
+        while let Ok(n @ 1..) = server.read(&mut buf) {
+            bytes.extend_from_slice(&buf[..n]);
+        }
+        let mut subscribe = vec![0xdf, 0xd3, 0xd3, 0xdf, 0xde, 0x01, 0xd4, 0, 2];
+        subscribe.extend_from_slice(&[0xdf, 0xde, 0x01, 0xdc, 0xa0, 0, 0xde, 0xdf, 0xd1]);
+        let keepalive = [0xdf, 0xd3, 0xd4, 0, 2, 0xdf, 0xde, 0x01, 0xdf, 0xd1];
+        assert_eq!(bytes, [subscribe.as_slice(), &keepalive].concat());
+    }
+
+    #[test]
     fn meter_wire_table_round_trips_every_family() {
         for meter in [
             Meter::Channel(40),
@@ -3388,7 +3468,7 @@ mod tests {
             Meter::Matrix(8),
             Meter::Dca(16),
             Meter::Fx(16),
-            Meter::Source(16),
+            Meter::Source(18),
             Meter::Output(11),
             Meter::Monitor,
             Meter::Rta,

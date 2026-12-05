@@ -23,7 +23,7 @@ use crate::Result;
 /// `src/propmap.bin`) was swept from. A single obvious const so downstream
 /// consumers (release reports, docs) and [`Schema::staleness`] have exactly
 /// one place to cite/compare against.
-pub const FIRMWARE_BASELINE: &str = "3.1";
+pub const FIRMWARE_BASELINE: &str = "3.1.1";
 
 /// How a [`Resolution`] was derived (R13).
 #[non_exhaustive]

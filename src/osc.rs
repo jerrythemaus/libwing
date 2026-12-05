@@ -53,8 +53,15 @@ use crate::{DiscoveryInfo, WingConsole};
 pub const OSC_PORT: u16 = 2223;
 
 /// OSC over UDP is capped at 32 KB per the OSC spec and WING's own implementation
-/// (page 19: "The maximum UDP packet size is 32k bytes.").
+/// (page 19: "The maximum UDP packet size is 32k bytes."). Applies to what this client
+/// *sends*; see [`MAX_RECV_BYTES`] for what it accepts.
 pub const MAX_PACKET_BYTES: usize = 32 * 1024;
+
+/// Receive buffer size: the largest UDP payload over IPv4. WING 3.1.1 firmware (static
+/// analysis + emulator, not hardware-verified) answers a node's `,s "?"`, `"#"` or `"*"`
+/// text as one UDP datagram, IP-fragmented on the wire, of up to about 32 KB plus the
+/// address; a smaller buffer would truncate it into an undecodable message.
+pub const MAX_RECV_BYTES: usize = 65_507;
 
 /// How long the console keeps an OSC subscription alive without a renewal (page 30:
 /// "Subscriptions must be kept alive; they automatically die after 10 seconds.").
@@ -349,6 +356,11 @@ pub fn get_param(path: &str) -> Result<OscMessage> {
 /// GET a single parameter or node by its native hash id instead of its path (page 21):
 /// `/#f50f69f8` for id `0xf50f69f8`. Always valid -- the address is synthesized from the
 /// id, never free-form text, so there's nothing for [`validate_address_path`] to reject.
+///
+/// WING 3.1.1 firmware (static analysis + emulator) accepts a `#` + 8-hex-digit segment
+/// anywhere in a path: resolution of the rest of the path starts at the node with that
+/// hash (e.g. `/#<node hash>/fdr`); an unknown hash gets no answer, so a request times
+/// out.
 pub fn get_param_by_id(id: i32) -> OscMessage {
     OscMessage::new(format!("/#{:08x}", id as u32), vec![])
 }
@@ -361,19 +373,39 @@ pub fn set_string(path: &str, value: &str) -> Result<OscMessage> {
 }
 
 /// SET a parameter by sending a float32 value (page 22).
+///
+/// The form to use for every float parameter (linear, log, level, fader), and for
+/// integer parameters whose minimum is negative (e.g. an FX offset, semitones or cents):
+/// WING 3.1.1 firmware (static analysis + emulator) sets `,f` exactly on both, where
+/// [`set_int`] is ignored or lands one step low. See [`set_int`].
 pub fn set_float(path: &str, value: f32) -> Result<OscMessage> {
     validate_address_path(path)?;
     Ok(OscMessage::new(path, vec![OscArg::Float(value)]))
 }
 
 /// SET a parameter by sending an int32 value (page 22).
+///
+/// Behavior observed in WING 3.1.1 firmware (static analysis + emulator, not
+/// hardware-verified), which this builder does not guard against because it doesn't know
+/// the parameter's type -- choose [`set_float`] instead where these apply:
+///
+/// - On a float parameter (linear, log, level, fader) `,i` is **silently ignored**: no
+///   error and no change, unless the value happens to equal the current one. Send
+///   [`set_float`] (or [`set_string`]).
+/// - On an integer whose minimum is negative, `,i` lands **one step low** (`,i 0` on an
+///   FX offset reads back `-1`); [`set_float`] is exact.
+/// - On an enum (including a float-valued enum such as a ratio list), `,i` selects the
+///   item by index; see [`set_enum_by_index`].
+/// - `,i -1` on a two-step parameter toggles it instead of setting `-1`; see [`toggle`].
 pub fn set_int(path: &str, value: i32) -> Result<OscMessage> {
     validate_address_path(path)?;
     Ok(OscMessage::new(path, vec![OscArg::Int(value)]))
 }
 
-/// Toggles a 0/1 int parameter (page 22): sending `-1` to an int-typed 0/1 parameter
-/// flips it, saving a read-before-write round-trip.
+/// Toggles a two-step parameter (page 22), e.g. a mute: sending `,i -1` flips it,
+/// saving a read-before-write round-trip. WING 3.1.1 firmware (static analysis +
+/// emulator) toggles only parameters with exactly two steps; on others `-1` is treated
+/// as a value (see [`set_int`]).
 ///
 /// This is a relative write: applying it twice restores the old value, so
 /// [`WingOscClient::request_with_policy`] never retries it (see [`RequestPolicy`]).
@@ -443,6 +475,13 @@ pub fn node_set_root(payload: &str) -> OscMessage {
 
 /// Node introspection: full data dump (`*` argument, page 24) -- the same content a
 /// snap file would save; read-only/temporary data is excluded.
+///
+/// Applies to the `?`/`#`/`*` builders alike, per WING 3.1.1 firmware (static analysis +
+/// emulator): the answer is addressed by the node path and arrives as one UDP datagram
+/// (IP-fragmented, up to about 32 KB; [`WingOscClient`] receives up to
+/// [`MAX_RECV_BYTES`]). A larger text is answered `/* ,s "BUFFER OVERFLOW"` instead,
+/// which [`parse_node_ack`] turns into [`OscNodeError::BufferOverflow`]. On a leaf
+/// (parameter) path there is no answer at all, so a request times out.
 pub fn node_dump(node_path: &str) -> Result<OscMessage> {
     validate_address_path(node_path)?;
     Ok(OscMessage::new(
@@ -472,14 +511,17 @@ pub fn node_describe_with_values(node_path: &str) -> Result<OscMessage> {
 }
 
 /// Console identification (page 20): replies `,s` with
-/// `"WING,ip,name,model,serial,firmware"` (see [`parse_console_info`]).
+/// `"WING,ip,name,model,serial,firmware"` (see [`parse_console_info`]). WING 3.1.1
+/// firmware (static analysis + emulator) addresses this reply `/*`, and its payload is the
+/// same tuple the UDP 2222 `WING?` discovery reply carries.
 pub fn console_info() -> OscMessage {
     OscMessage::new("/?", vec![])
 }
 
 /// Wraps `msg` with the `/%<port>` reply-port prefix (page 21): the console's reply
 /// goes to `port` on the same IP instead of the requesting socket's own port. Any OSC
-/// command can be wrapped this way.
+/// command can be wrapped this way. WING 3.1.1 firmware (static analysis + emulator) also
+/// directs a subscription's pushes to that port when a subscribe message is wrapped.
 pub fn with_reply_port(port: u16, msg: OscMessage) -> OscMessage {
     OscMessage::new(format!("/%{port}{}", msg.addr), msg.args)
 }
@@ -491,11 +533,16 @@ pub fn with_reply_port(port: u16, msg: OscMessage) -> OscMessage {
 /// The three OSC event-subscription formats (page 30). **Only one is active
 /// console-wide at any time**, granted to whichever client last (re)subscribed -- see
 /// [`WingOscClient::subscribe`] for the full takeover story.
+///
+/// In WING 3.1.1 firmware (static analysis + emulator, not hardware-verified) the
+/// console does not push a parameter to the subscriber when an OSC client writes it
+/// (including the subscriber's own writes), but does push the follower parameters such
+/// a write moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SubscriptionFormat {
     /// `/*b`: event-driven native-binary messages. Delivered as a `,b` blob on the
-    /// constant address `/`; the payload is exactly the native/binary-interface wire
-    /// format (see [`crate::console`]) and can be sent back to the console verbatim.
+    /// constant address `/`; the payload holds native/binary-interface value tokens
+    /// (see [`crate::console`]) and can be sent back to the console verbatim.
     Binary,
     /// `/*s`: OSC "triplet" events, addressed by the parameter's own path, using the
     /// same `,s` (string/enum) / `,sff` (float) / `,sfi` (int) shapes as a plain
@@ -504,9 +551,9 @@ pub enum SubscriptionFormat {
     /// plain path.
     OscTriplet,
     /// `/*S`: OSC "single-tag" events, addressed by the parameter's own path, reporting
-    /// just its native wire type (`,f` or `,i`) with no display/raw facet -- see
-    /// [`ParamFacets::NativeFloat`]/[`ParamFacets::NativeInt`]. Re-sendable to the
-    /// console verbatim.
+    /// just the value with no display/raw facet: `,f` (see [`ParamFacets::NativeFloat`]),
+    /// `,i` (see [`ParamFacets::NativeInt`]; per WING 3.1.1 firmware this is the step
+    /// index, not an engineering value) or `,s` (see [`ParamFacets::StringOrEnum`]).
     OscNative,
 }
 
@@ -788,19 +835,25 @@ fn strip_reply_port(addr: &str) -> &str {
     addr
 }
 
-/// Whether `reply` (an address) answers a request sent to `request`.
+/// Whether `reply` (an address) answers `request`.
 ///
 /// - The reply-port prefix is not echoed: page 21 says a `/%<port>` request gets "the
 ///   expected reply" on that port, i.e. the plain command's reply, so it is stripped.
-/// - `<addr>*` is a node-set ack; `/*` therefore matches only a root (`/`) request, so a
-///   stray root ack can't satisfy an unrelated get/set.
+/// - `<addr>*` is a node-set ack (page 24). `/*` matches a root (`/`) request, `/?`, and
+///   a request with a single `,s` argument: WING 3.1.1 firmware (static analysis +
+///   emulator) answers the identity, node text commands (`OK` and errors) and
+///   `BUFFER OVERFLOW` at `/*`. It never matches a plain get or a numeric set.
 /// - A `/#<hash>` request "would return the same data" as its path form (page 21), which
 ///   reads as a reply addressed by the plain path. Any path the embedded property map
 ///   gives that hash is accepted, as is an exact `/#<hash>` echo. Assumed from the
 ///   reference's wording only; no hardware capture has confirmed which form the console
 ///   uses. A path the map doesn't know (newer firmware) only matches the exact echo.
-fn reply_matches(request: &str, reply: &str) -> bool {
-    let request = strip_reply_port(request);
+fn reply_matches(request_msg: &OscMessage, reply: &str) -> bool {
+    let request = strip_reply_port(&request_msg.addr);
+    if reply == "/*" && (request == "/?" || matches!(request_msg.args.as_slice(), [OscArg::Str(_)]))
+    {
+        return true;
+    }
     let reply = reply.strip_suffix('*').unwrap_or(reply);
     reply == request
         || request
@@ -904,7 +957,7 @@ impl WingOscClient {
     pub fn recv(&self, timeout: Duration) -> Result<OscMessage> {
         let sock = self.recv_socket();
         sock.set_read_timeout(Some(timeout))?;
-        let mut buf = [0u8; MAX_PACKET_BYTES];
+        let mut buf = vec![0u8; MAX_RECV_BYTES];
         let n = sock.recv(&mut buf).map_err(|e| match e.kind() {
             io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => OscError::Timeout,
             _ => OscError::Io(e),
@@ -936,7 +989,7 @@ impl WingOscClient {
         if sock.set_read_timeout(Some(DUPLICATE_WAIT)).is_err() {
             return;
         }
-        let mut buf = [0u8; MAX_PACKET_BYTES];
+        let mut buf = vec![0u8; MAX_RECV_BYTES];
         for _ in 0..DUPLICATE_DRAIN_CAP {
             if Instant::now() >= deadline {
                 break;
@@ -970,6 +1023,10 @@ impl WingOscClient {
     /// exact duplicate of it already queued behind it is drained and discarded rather
     /// than left to confuse a subsequent `request` to the same address. A datagram that
     /// fails to decode is skipped; only a transport error or the deadline ends the wait.
+    ///
+    /// Some requests get no answer at all (WING 3.1.1 firmware, static analysis +
+    /// emulator): `,s "?"`/`"#"`/`"*"` on a leaf, wildcard addresses, meter paths and an
+    /// unknown `#HEX` segment. These end in [`OscError::Timeout`], never a hang.
     pub fn request(&self, msg: &OscMessage, timeout: Duration) -> Result<OscMessage> {
         let deadline = Instant::now() + timeout;
         self.send(msg)?;
@@ -983,7 +1040,7 @@ impl WingOscClient {
                 Err(OscError::Malformed(_)) => continue,
                 Err(e) => return Err(e),
             };
-            if reply_matches(&msg.addr, &reply.addr) {
+            if reply_matches(msg, &reply.addr) {
                 self.drain_duplicate_replies(&reply, deadline);
                 return Ok(reply);
             }
@@ -1042,7 +1099,10 @@ impl WingOscClient {
     /// [`SUBSCRIPTION_RENEW_MARGIN`] via [`poll_event`](Self::poll_event) thereafter.
     ///
     /// **Only one OSC subscription is active console-wide at a time (R4), granted to
-    /// whichever client last (re)subscribed.** The protocol gives the displaced client
+    /// whichever client last (re)subscribed**; pushes go to that client's reply port, and
+    /// the subscription expires [`SUBSCRIPTION_EXPIRY`] after its last (re)subscribe
+    /// (both also observed in WING 3.1.1 firmware, static analysis + emulator). The
+    /// protocol gives the displaced client
     /// no notification -- it just stops receiving events. Renewal is itself a
     /// re-subscribe, so it's also a takeover: if two clients are both subscribed and
     /// both renewing, whichever renews last each 10-second window "wins" that window,
