@@ -17,7 +17,7 @@ a v1 gate), **deferred** (out of v1 scope, untouched).
 | Offline map regeneration (`wingschema embed`) | implemented | reproducible without a console |
 | Model-aware resolution (`Schema`) | implemented | id/path entry points, drift → explicit `Unknown` |
 | Runtime subtree refresh (`LiveSchema`) | implemented | overlay tested offline; live wire path exercised via replay harness only |
-| Firmware metadata + stale-map detection | implemented | baseline pinned at 3.1; unicast firmware probe is **spec-derived** (unicast `WING?` reply unverified on hardware) |
+| Firmware metadata + stale-map detection | implemented | baseline pinned at 3.1; unicast firmware probe is **firmware-derived** (unicast `WING?` reply, same tuple as OSC `/?`; unverified on hardware) |
 | Attended get (value/definition, by id/name) | implemented | timeout-bounded, buffers unrelated traffic |
 | Reconnect + session recovery | implemented | localhost-TCP tested; `SessionGap` surfaces losses; adopted by wing-core |
 | Typed enum + bulk + dump/restore helpers | implemented | model-first restore ordering |
@@ -25,8 +25,8 @@ a v1 gate), **deferred** (out of v1 scope, untouched).
 | Channel-meter frame decode (all families incl. V2) | spec-derived | layouts from spec pp.97–99; source (18 groups) / output (11 groups) word counts **firmware-derived** (WING 3.1.1 static analysis + emulator); stock WING Rack capture pending |
 | RTA decode + scaling | spec-derived | 120 bins, 1/256 dB; **bin→Hz mapping is spec-silent** (log 20 Hz–20 kHz assumed) |
 | Meter keepalive ownership | implemented | caller-owned renewal (3 s) documented; server-side semantics **firmware-derived**, hardware pending: 48 ms datagrams while requested/renewed in the last 7 s, new id stops the old stream, ≤256 entries / 2,002 values, unfit or out-of-range entries silently dropped; port byte 0xDF escaped (tested) |
-| OSC codec + get/set/node ops | spec-derived | byte-exact against spec examples; live console behavior pending |
-| OSC subscriptions + robustness | spec-derived | one-active/takeover semantics documented; renewal cadence tested offline |
+| OSC codec + get/set/node ops | spec-derived | byte-exact against spec examples; **firmware-derived**: `/?` and node text answers (`OK`, errors, `BUFFER OVERFLOW`) come at `/*`, `?`/`#`/`*` answers up to ~32 KB in one datagram (64 KB receive buffer), `,i` ignored on float parameters and one step low on integers with a negative minimum (documented: use `set_float`), no answer on leaf `?`/`#`/`*`, wildcards or meters (timeout); live console behavior pending |
+| OSC subscriptions + robustness | spec-derived | one-active/takeover semantics documented; renewal cadence tested offline; **firmware-derived**: last asker wins, pushes to its reply port, 10 s expiry, OSC writes not echoed (their followers are) |
 | Native/OSC availability map | implemented | total over the v1 operation set with rationale |
 | Risk taxonomy + confirmation hooks | implemented | |
 | Destructive-crawl safeguards | implemented | snapshot/restore logic unit-tested; full live crawl hardware-pending |
@@ -43,7 +43,7 @@ Contract, hardware tier):
 
 1. Channel-meter layout + RTA scaling confirmation against real captures.
 2. OSC get/set + one renewable subscription exercised live.
-3. Unicast discovery/firmware probe behavior.
+3. Unicast discovery/firmware probe behavior (firmware-derived so far).
 4. A recorded, redacted verification run (model, firmware, traces, schema
    dumps, pass/fail) backing the 3.1 baseline claim (R70/R56).
 5. Replacing synthetic replay fixtures with sanitized hardware captures

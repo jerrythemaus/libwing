@@ -21,6 +21,10 @@
 - `request_meter` rejects out-of-family meter indices instead of sending them;
   see `Meter::wire` in `src/console.rs` for the family ranges. `Meter::Monitor`
   and `Meter::Rta` have no index.
+- `osc::WingOscClient::request` also accepts a `/*` answer for `/?` and for requests
+  with a single `,s` argument: WING 3.1.1 firmware (static analysis + emulator) answers
+  the identity, node text commands and `BUFFER OVERFLOW` there. Such a `/*` no longer
+  lands in `take_unsolicited`.
 - `osc::WingOscClient::request_with_policy` sends a relative write (`osc::toggle`,
   i.e. any single `,i -1` argument) exactly once and returns `OscError::Timeout`, not
   `OscError::RetriesExhausted`, when its reply is lost: a retry would toggle back.
@@ -39,6 +43,13 @@
 
 ### Added
 
+- `osc::MAX_RECV_BYTES` (65,507): `WingOscClient` now receives whole datagrams up to
+  that size; WING 3.1.1 firmware answers node `?`/`#`/`*` text of up to ~32 KB in one
+  IP-fragmented datagram, which the old 32 KB buffer could truncate.
+- OSC docs: firmware-derived (WING 3.1.1, static analysis + emulator) notes on `,i`
+  writes (ignored on float parameters, one step low on integers with a negative
+  minimum; use `osc::set_float`), two-step-only `,i -1` toggles, subscription
+  ownership/expiry/no-echo, `#HEX` path segments and requests that get no answer.
 - `Error::Reconnecting`: an operation was interrupted by a reconnect on
   another clone. Retry it; do not reconnect again.
 - `WingNodeData::string_enum_item`: resolves a StringEnum value sent either as an

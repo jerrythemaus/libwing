@@ -639,6 +639,79 @@ fn buffer_overflow_ack_parses_to_its_variant() {
     }
 }
 
+/// Sends `request` through a client and has a loopback console answer it with `answers`
+/// in order; returns the client's result. `Err` from a responder send is passed back so
+/// a test can skip what the host OS cannot send (macOS caps loopback UDP sends at 9 KB).
+fn answer_with(
+    request: OscMessage,
+    answers: Vec<Vec<u8>>,
+) -> (osc::Result<OscMessage>, std::io::Result<()>, WingOscClient) {
+    let console_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let client = WingOscClient::connect_addr(console_sock.local_addr().unwrap()).unwrap();
+    let responder = std::thread::spawn(move || {
+        let mut buf = [0u8; 1024];
+        let (_n, from) = console_sock.recv_from(&mut buf).unwrap();
+        for answer in answers {
+            console_sock.send_to(&answer, from)?;
+        }
+        Ok(())
+    });
+    let result = client.request(&request, Duration::from_millis(500));
+    (result, responder.join().unwrap(), client)
+}
+
+#[test]
+fn identity_answered_at_root_ack_address_matches_and_parses() {
+    // WING 3.1.1 firmware answers `/?` at `/*`; the spec example uses `/?`.
+    let payload = "WING,192.168.1.71,PGM,ngc-full,NO_SERIAL,3.1.1";
+    let answer = OscMessage::new("/*", vec![OscArg::Str(payload.to_string())]);
+    let (reply, sent, _client) = answer_with(osc::console_info(), vec![encode(&answer).unwrap()]);
+    sent.unwrap();
+    let info = osc::parse_console_info(&reply.unwrap()).unwrap();
+    assert_eq!(info.firmware, "3.1.1");
+}
+
+#[test]
+fn root_ack_answers_text_requests_but_never_a_plain_get() {
+    let overflow = OscMessage::new("/*", vec![OscArg::Str("BUFFER OVERFLOW".to_string())]);
+    let (reply, sent, _client) = answer_with(
+        osc::node_dump("/").unwrap(),
+        vec![encode(&overflow).unwrap()],
+    );
+    sent.unwrap();
+    match osc::parse_node_ack(&reply.unwrap()) {
+        Err(OscError::Node(OscNodeError::BufferOverflow)) => {}
+        other => panic!("expected Node(BufferOverflow), got {other:?}"),
+    }
+
+    let (reply, sent, client) = answer_with(
+        osc::get_param("/ch/1/fdr").unwrap(),
+        vec![
+            encode(&overflow).unwrap(),
+            encode(&fdr_reply("/ch/1/fdr", -3.0)).unwrap(),
+        ],
+    );
+    sent.unwrap();
+    assert_eq!(reply.unwrap(), fdr_reply("/ch/1/fdr", -3.0));
+    assert_eq!(client.take_unsolicited(), vec![overflow]);
+}
+
+#[test]
+fn text_answer_above_32_kb_is_received_whole() {
+    // One (IP-fragmented) datagram larger than MAX_PACKET_BYTES, as the console sends.
+    let text = "x".repeat(MAX_PACKET_BYTES + 4096);
+    // Built by hand: `encode` refuses to send above MAX_PACKET_BYTES.
+    let mut answer = b"/ch\0,s\0\0".to_vec();
+    answer.extend_from_slice(text.as_bytes());
+    answer.extend_from_slice(&[0; 4]);
+    let (reply, sent, _client) = answer_with(osc::node_dump("/ch").unwrap(), vec![answer]);
+    if sent.is_err() {
+        // shortcut: the host caps loopback datagrams (macOS: 9 KB); runs on Linux.
+        return;
+    }
+    assert_eq!(reply.unwrap().args, vec![OscArg::Str(text)]);
+}
+
 // ---------------------------------------------------------------------------
 // R75: wildcard-path validation
 // ---------------------------------------------------------------------------
