@@ -91,7 +91,10 @@ fn trailing_zero_segment_is_still_current() {
 fn suffix_after_leading_digits_is_ignored() {
     // "1-0-g054c7f4b:release" parses as 1, suffix dropped -- the exact string a
     // WING Rack on 3.1.1 reports for `/$syscfg/$firmware`.
-    assert_eq!(Schema::staleness("3.1.1-0-g054c7f4b:release"), Staleness::Current);
+    assert_eq!(
+        Schema::staleness("3.1.1-0-g054c7f4b:release"),
+        Staleness::Current
+    );
 }
 
 #[test]
