@@ -187,3 +187,17 @@ fn source_and_output_groups_have_per_group_word_counts() {
     assert_eq!(entries[0], MeterFrameEntry::Source(vec![-32512; 2]));
     assert_eq!(entries[1], MeterFrameEntry::Output(vec![-32512; 4]));
 }
+
+#[test]
+fn dyn_gr_db_scales_by_model() {
+    use libwing::dyn_gr_db;
+    assert_eq!(dyn_gr_db("GATE", 256), Some(60.0));
+    assert_eq!(dyn_gr_db("COMP", 256), Some(20.0));
+    assert!((dyn_gr_db("COMP", 145).unwrap() - 11.33).abs() < 0.01); // hardware point
+    assert_eq!(dyn_gr_db("E88", 640), Some(50.0));
+    assert_eq!(dyn_gr_db("D241G", 0), Some(1.0));
+    assert_eq!(dyn_gr_db("76LA", -256), Some(20.0));
+    assert_eq!(dyn_gr_db("DEQ", 256), Some(-15.0)); // boost
+    assert_eq!(dyn_gr_db("WARM", 100), None);
+    assert_eq!(dyn_gr_db("3CMP", 0), None);
+}

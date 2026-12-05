@@ -107,7 +107,7 @@ pub use helpers::{
 };
 pub use icons::{icon_category, icon_index, icon_name};
 pub use meters::{
-    decode_frame, fx_band_gr_db, level_db, meter_word_count, rta_band_hz, ChannelMeter,
+    decode_frame, dyn_gr_db, fx_band_gr_db, level_db, meter_word_count, rta_band_hz, ChannelMeter,
     ChannelMeterV2, DcaMeter, FxMeter, MeterFrameEntry, MonitorMeter, CHANNEL_V2_WORDS,
     CHANNEL_WORDS, DCA_WORDS, FX_WORDS, MONITOR_WORDS, OUTPUT_GROUP_WORDS, RTA_WORDS,
     SOURCE_GROUP_WORDS,

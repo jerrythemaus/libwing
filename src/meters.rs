@@ -31,6 +31,27 @@ pub fn level_db(raw: i16) -> f32 {
     raw as f32 / 256.0
 }
 
+/// Gain reduction in dB (positive = reduction, negative = boost) from a strip meter's raw
+/// `gate_gain`/`dyn_gain` word, for the slot's model label (the `gate/mdl` or `dyn/mdl` item,
+/// e.g. `"COMP"`). The console clamps raw at the model's limit, so an idle slot (no signal)
+/// reads that limit (GATE 60 dB, COMP 20 dB). `None` for an unknown label and for WAVE (its own
+/// ±15 transient scale, `15 * raw / 256`) and WARM (an input level, not reduction). Same table
+/// for channel, aux, bus, main and matrix strips. Observed in the WING 3.1.1 firmware (static
+/// analysis); hardware-verified at one point only (COMP: raw 145 = 11.3 dB).
+pub fn dyn_gr_db(model: &str, raw: i16) -> Option<f32> {
+    let r = raw as f32 / 256.0;
+    Some(match model {
+        "GATE" | "DUCK" => 60.0 * r,
+        "D241G" => 1.0 + 11.0 * r,
+        "76LA" | "L100" => -20.0 * r,
+        "DEQ" | "DEQ2" | "RIDE" => -15.0 * r,
+        "COMP" | "EXP" | "9000G" | "DS902" | "PSE" | "CMB" | "ECL33" | "9000C" | "RED3" | "LA"
+        | "F670" | "BLISS" | "2250" | "E88C" | "LMT" | "E88" | "B560" | "D241C" | "NSTR"
+        | "B160" | "SBUS" | "ONEC" => 20.0 * r,
+        _ => return None,
+    })
+}
+
 /// FX-processor band gain-reduction in dB from a raw state-meter `i16` (spec p.98: `dB = value *
 /// 6.0 / 2048.0`). Only meaningful for [`FxMeter::state`] entries 0..5 (band GR); entry 5 is not
 /// documented as GR and is passed through undecoded.
@@ -74,10 +95,7 @@ pub const CHANNEL_V2_WORDS: usize = 11;
 
 /// One (channel/aux/bus/main/matrix) meter object: 8 words (spec p.98/122).
 ///
-/// **Gain scaling caveat:** `gate_gain`/`dyn_gain` are returned in 1/256 steps, but the value
-/// that maps to "full" gain reduction is model-dependent — the spec states 1.0 (256) *typically*
-/// maps to 20 dB, while the standard WING gate spans 60 dB. Don't assume a fixed dB scale for
-/// these two fields without confirming the active model.
+/// `gate_gain`/`dyn_gain` scale by the slot's model: decode them with [`dyn_gr_db`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ChannelMeter {
     pub input_l: i16,
@@ -179,8 +197,11 @@ impl MonitorMeter {
     }
 }
 
-/// One V2 (channel/aux/bus/main/matrix) meter object: 11 words (spec p.98/122). `gate_led` and
-/// `dyn_state` are 0/1 flags, not levels.
+/// One V2 (channel/aux/bus/main/matrix) meter object: 11 words (spec p.98/122). Decode
+/// `gate_gain`/`dyn_gain` with [`dyn_gr_db`]. `gate_led`/`dyn_state` are activity, not levels: 0
+/// idle, 2 active (9000G: 1); B560 gives 0, 1 or 2 for its lamp; D241C gives a second reduction
+/// in tenths of a dB (1270 idle); DS902, DEQ, DEQ2, WAVE and WARM always 0. Observed in the WING
+/// 3.1.1 firmware (static analysis); not hardware-verified.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ChannelMeterV2 {
     pub input_l: i16,

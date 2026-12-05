@@ -43,6 +43,9 @@
 
 ### Added
 
+- `dyn_gr_db`: per-model dB decode of the strip meters' gate/dyn gain-reduction words (all 32
+  gate/dyn models), observed in the WING 3.1.1 firmware; not hardware-verified beyond one COMP point.
+
 - `rta_band_hz`: centre frequency of each of the 120 RTA bands (semitones at A = 440 Hz,
   20.6 Hz to 19.9 kHz), observed in the WING 3.1.1 firmware; not hardware-verified.
 
