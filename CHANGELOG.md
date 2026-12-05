@@ -43,6 +43,9 @@
 
 ### Added
 
+- `rta_band_hz`: centre frequency of each of the 120 RTA bands (semitones at A = 440 Hz,
+  20.6 Hz to 19.9 kHz), observed in the WING 3.1.1 firmware; not hardware-verified.
+
 - `osc::MAX_RECV_BYTES` (65,507): `WingOscClient` now receives whole datagrams up to
   that size; WING 3.1.1 firmware answers node `?`/`#`/`*` text of up to ~32 KB in one
   IP-fragmented datagram, which the old 32 KB buffer could truncate.

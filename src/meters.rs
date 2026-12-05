@@ -61,6 +61,14 @@ pub const OUTPUT_GROUP_WORDS: [usize; 11] = [8, 8, 48, 48, 48, 32, 48, 64, 64, 4
 pub const MONITOR_WORDS: usize = 6;
 /// Word count of the `rta` family: 120 `i16`s.
 pub const RTA_WORDS: usize = 120;
+
+/// Centre frequency in Hz of RTA band `band` (0-based, lowest first): equal-tempered semitones
+/// at A = 440 Hz, band 53 = 440 Hz, so band 0 = 20.6 Hz (E0) and band 119 = 19.9 kHz.
+/// Observed in the WING 3.1.1 firmware's RTA filterbank (static analysis, same at 44.1 and
+/// 48 kHz, independent of the `/cfg/rta` settings); not hardware-verified.
+pub fn rta_band_hz(band: usize) -> f32 {
+    440.0 * 2f32.powf((band as f32 - 53.0) / 12.0)
+}
 /// Word count of the V2 (channel/aux/bus/main/matrix) family: 11 `i16`s.
 pub const CHANNEL_V2_WORDS: usize = 11;
 
