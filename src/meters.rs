@@ -2,8 +2,9 @@
 //! returns (U8/U9).
 //!
 //! **Provenance:** every layout, word count, and scaling constant here is *spec-derived*
-//! (WING Remote Protocols V3.1-03, pages 98-99 and 122-124) — none of it has been confirmed
-//! against a physical WING Rack. Treat it as the best available reading of the spec, not a
+//! (WING Remote Protocols V3.1-03, pages 98-99 and 122-124), except the source/output group
+//! sizes, which are observed in the WING 3.1.1 firmware (static analysis + emulator) — none of
+//! it has been confirmed against a stock WING Rack. Treat it as the best available reading of the spec, not a
 //! hardware-verified contract, until a captured fixture replaces the hand-built ones in
 //! `tests/meter_decode.rs` / `tests/rta_decode.rs`.
 //!
@@ -12,6 +13,15 @@
 //! which splits that raw frame into one [`MeterFrameEntry`] per meter in the *request* that
 //! produced it (order matters: the console echoes meters back in request order, and there is no
 //! per-meter framing on the wire to recover that split otherwise).
+//!
+//! **Stream behaviour** (observed in the WING 3.1.1 firmware, static analysis + emulator; not
+//! hardware-verified): the console sends one UDP datagram every 48 ms while the list was
+//! requested or renewed in the last 7 s (the spec says 5 s; libwing renews every 3 s). A new
+//! report id stops the old stream, the same id renews it. One list holds at most 256 entries
+//! and 2,002 values; an entry that does not fit, or whose index is out of range, is silently
+//! left out (so the frame is shorter than [`decode_frame`] expects). On the console the strip
+//! types run on into the next kind up to strip 75 (channel index 45 is aux 6); libwing keeps
+//! its stricter per-family range check. Values are big-endian `i16`, never below -32768.
 
 use crate::console::Meter;
 use crate::{Error, Result};
@@ -34,10 +44,19 @@ pub const CHANNEL_WORDS: usize = 8;
 pub const DCA_WORDS: usize = 4;
 /// Word count of the `fx` family: 10 `i16`s.
 pub const FX_WORDS: usize = 10;
-/// Word count of the `source` family: 8 `i16`s.
-pub const SOURCE_WORDS: usize = 8;
-/// Word count of the `output` family: 8 `i16`s.
-pub const OUTPUT_WORDS: usize = 8;
+/// Word count of each `source` group, by 1-based [`Meter::Source`] index minus one. One entry
+/// is a whole source group: one value per source, `5120 * log10(peak / 65536)` (1/256 dB; a
+/// zero peak reads -32512). Groups 1-16 follow the spec's list (p.95 footnote 89): local, aux,
+/// AES50 A, B, C, StageConnect, USB audio, card, module, USB player, AES/EBU, user signals,
+/// oscillator, buses, mains, matrices; groups 17 and 18 are unnamed there. Counts observed in
+/// the WING 3.1.1 firmware (static analysis + emulator), not hardware-verified.
+pub const SOURCE_GROUP_WORDS: [usize; 18] = [
+    24, 8, 48, 48, 48, 32, 48, 64, 64, 4, 2, 56, 2, 32, 8, 16, 32, 4,
+];
+/// Word count of each `output` group, by 1-based [`Meter::Output`] index minus one: local,
+/// aux, AES50 A, B, C, StageConnect, USB audio, card, module, USB recorder, AES/EBU (spec p.95
+/// footnote 90). Scaling as [`SOURCE_GROUP_WORDS`]; same provenance.
+pub const OUTPUT_GROUP_WORDS: [usize; 11] = [8, 8, 48, 48, 48, 32, 48, 64, 64, 4, 2];
 /// Word count of the `monitor` family: 6 `i16`s.
 pub const MONITOR_WORDS: usize = 6;
 /// Word count of the `rta` family: 120 `i16`s.
@@ -204,8 +223,10 @@ pub enum MeterFrameEntry {
     Matrix(ChannelMeter),
     Dca(DcaMeter),
     Fx(FxMeter),
-    Source([i16; 8]),
-    Output([i16; 8]),
+    /// One source group's levels; length per [`SOURCE_GROUP_WORDS`].
+    Source(Vec<i16>),
+    /// One output group's levels; length per [`OUTPUT_GROUP_WORDS`].
+    Output(Vec<i16>),
     Monitor(MonitorMeter),
     /// `rta` slot meters (spec-derived count: 120; see module docs).
     Rta(Vec<i16>),
@@ -224,8 +245,9 @@ pub fn meter_word_count(meter: &Meter) -> usize {
         }
         Meter::Dca(_) => DCA_WORDS,
         Meter::Fx(_) => FX_WORDS,
-        Meter::Source(_) => SOURCE_WORDS,
-        Meter::Output(_) => OUTPUT_WORDS,
+        // An out-of-range group is left out by the console, so it contributes no words.
+        Meter::Source(n) => group_words(&SOURCE_GROUP_WORDS, *n),
+        Meter::Output(n) => group_words(&OUTPUT_GROUP_WORDS, *n),
         Meter::Monitor => MONITOR_WORDS,
         Meter::Rta => RTA_WORDS,
         Meter::Channel2(_)
@@ -234,6 +256,14 @@ pub fn meter_word_count(meter: &Meter) -> usize {
         | Meter::Main2(_)
         | Meter::Matrix2(_) => CHANNEL_V2_WORDS,
     }
+}
+
+fn group_words(table: &[usize], n: u8) -> usize {
+    (n as usize)
+        .checked_sub(1)
+        .and_then(|i| table.get(i))
+        .copied()
+        .unwrap_or(0)
 }
 
 /// Splits a raw meter frame (the `Vec<i16>` from
@@ -273,12 +303,8 @@ pub fn decode_frame(request: &[Meter], raw: &[i16]) -> Result<Vec<MeterFrameEntr
             Meter::Matrix(_) => MeterFrameEntry::Matrix(ChannelMeter::from_slice(words)),
             Meter::Dca(_) => MeterFrameEntry::Dca(DcaMeter::from_slice(words)),
             Meter::Fx(_) => MeterFrameEntry::Fx(FxMeter::from_slice(words)),
-            Meter::Source(_) => {
-                MeterFrameEntry::Source(words.try_into().expect("SOURCE_WORDS == 8"))
-            }
-            Meter::Output(_) => {
-                MeterFrameEntry::Output(words.try_into().expect("OUTPUT_WORDS == 8"))
-            }
+            Meter::Source(_) => MeterFrameEntry::Source(words.to_vec()),
+            Meter::Output(_) => MeterFrameEntry::Output(words.to_vec()),
             Meter::Monitor => MeterFrameEntry::Monitor(MonitorMeter::from_slice(words)),
             Meter::Rta => MeterFrameEntry::Rta(words.to_vec()),
             Meter::Channel2(_) => MeterFrameEntry::Channel2(ChannelMeterV2::from_slice(words)),

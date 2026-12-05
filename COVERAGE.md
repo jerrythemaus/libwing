@@ -3,7 +3,8 @@
 Per-surface implementation status for the v1 (wing-control-first) scope
 (origin R55/R56). Four labels: **implemented** (offline-verified by tests),
 **spec-derived** (implemented + tested against the WING Remote Protocols
-V3.1-03 document, hardware verification pending), **best-effort** (works, not
+V3.1-03 document, hardware verification pending; **firmware-derived** marks
+behaviour observed in the WING 3.1.1 firmware by static analysis + emulator), **best-effort** (works, not
 a v1 gate), **deferred** (out of v1 scope, untouched).
 
 ## Surfaces
@@ -21,9 +22,9 @@ a v1 gate), **deferred** (out of v1 scope, untouched).
 | Reconnect + session recovery | implemented | localhost-TCP tested; `SessionGap` surfaces losses; adopted by wing-core |
 | Typed enum + bulk + dump/restore helpers | implemented | model-first restore ordering |
 | Compatibility-preserving value types | implemented | unknown type/unit/enum preserved, `#[non_exhaustive]` policy |
-| Channel-meter frame decode (all families incl. V2) | spec-derived | layouts from spec pp.97–99; WING Rack capture pending |
+| Channel-meter frame decode (all families incl. V2) | spec-derived | layouts from spec pp.97–99; source (18 groups) / output (11 groups) word counts **firmware-derived** (WING 3.1.1 static analysis + emulator); stock WING Rack capture pending |
 | RTA decode + scaling | spec-derived | 120 bins, 1/256 dB; **bin→Hz mapping is spec-silent** (log 20 Hz–20 kHz assumed) |
-| Meter keepalive ownership | implemented | caller-owned renewal documented; server-side expiry semantics hardware-pending |
+| Meter keepalive ownership | implemented | caller-owned renewal (3 s) documented; server-side semantics **firmware-derived**, hardware pending: 48 ms datagrams while requested/renewed in the last 7 s, new id stops the old stream, ≤256 entries / 2,002 values, unfit or out-of-range entries silently dropped; port byte 0xDF escaped (tested) |
 | OSC codec + get/set/node ops | spec-derived | byte-exact against spec examples; live console behavior pending |
 | OSC subscriptions + robustness | spec-derived | one-active/takeover semantics documented; renewal cadence tested offline |
 | Native/OSC availability map | implemented | total over the v1 operation set with rationale |

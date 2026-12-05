@@ -6,6 +6,11 @@
 
 - Removed the C API, `libwing.h`, public FFI handle types, and `cdylib` output;
   libwing now exposes only its Rust API.
+- Source (`0xA7`) and output (`0xA8`) meters are whole groups with per-group word counts
+  (`SOURCE_GROUP_WORDS`, 18 groups; `OUTPUT_GROUP_WORDS`, 11 groups), not 8 words each:
+  `MeterFrameEntry::Source`/`Output` hold a `Vec<i16>`, `SOURCE_WORDS`/`OUTPUT_WORDS` are
+  gone, and `Meter::Source` accepts 1-18 (was 1-16). Observed in the WING 3.1.1 firmware
+  (static analysis + emulator); not hardware-verified.
 - `NodeDump` gains a public `unknown_models` field; struct literals must set it (or
   use `..Default::default()`).
 - `dump_subtree` now captures StringEnum leaves (including model selectors) as

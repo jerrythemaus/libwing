@@ -68,7 +68,9 @@ pub enum Meter {
     Matrix(u8),
     Dca(u8),
     Fx(u8),
+    /// A whole source group, 1-18 (see [`SOURCE_GROUP_WORDS`](crate::SOURCE_GROUP_WORDS)).
     Source(u8),
+    /// A whole output group, 1-11 (see [`OUTPUT_GROUP_WORDS`](crate::OUTPUT_GROUP_WORDS)).
     Output(u8),
     Monitor,
     Rta,
@@ -93,7 +95,7 @@ impl Meter {
             Meter::Matrix(n) => (0xa4, n, 8),
             Meter::Dca(n) => (0xa5, n, 16),
             Meter::Fx(n) => (0xa6, n, 16),
-            Meter::Source(n) => (0xa7, n, 16),
+            Meter::Source(n) => (0xa7, n, 18),
             Meter::Output(n) => (0xa8, n, 11),
             Meter::Monitor => (0xa9, 0, 0),
             Meter::Rta => (0xaa, 0, 0),
@@ -329,7 +331,11 @@ struct _WingConsoleMeters {
 ///   the meter path*: [`read_meters`](Self::read_meters) and [`request_meter`](Self::request_meter)
 ///   both check and re-arm it internally. A caller that calls `request_meter` once and then
 ///   stops calling `read_meters` (e.g. a paused meter UI) lets the subscription lapse
-///   server-side, since nothing is re-arming the timer on its behalf.
+///   server-side, since nothing is re-arming the timer on its behalf. The 3 s cadence is
+///   well inside the console's window: in the WING 3.1.1 firmware (static analysis +
+///   emulator, not hardware-verified) a list streams one datagram every 48 ms while it was
+///   requested or renewed in the last 7 s (the spec says 5 s); see [`crate::meters`] for
+///   the list limits.
 /// - Both have a public escape hatch -- [`keep_alive`](Self::keep_alive) and
 ///   [`keep_alive_meters`](Self::keep_alive_meters) -- for callers who own a loop that isn't
 ///   `read()`/`read_meters()` itself (e.g. a UI thread idling with no pending requests) and
@@ -975,9 +981,10 @@ impl WingConsole {
         Ok(())
     }
 
-    /// read_meters() will call this as needed, but if you don't call read_meters() then the Wing Console will
-    /// hang up the connection after a 5 seconds of no activity. You should call this yourself
-    /// periodically if you are not calling read_meters().
+    /// read_meters() will call this as needed, but if you don't call read_meters() then the
+    /// console stops the meter stream once the list was neither requested nor renewed for its
+    /// timeout (spec: 5 s; WING 3.1.1 firmware: 7 s). Call this yourself periodically if you
+    /// are not calling read_meters().
     pub fn keep_alive_meters(&mut self) -> Result<()> {
         self.ensure_stream_usable()?;
         self._keep_alive_meters(&mut self.mtrs.clone().lock_recover())
@@ -2726,7 +2733,7 @@ mod tests {
             Meter::Matrix(9),
             Meter::Dca(17),
             Meter::Fx(17),
-            Meter::Source(17),
+            Meter::Source(19),
             Meter::Output(12),
             Meter::Channel2(41),
             Meter::Aux2(9),
@@ -3379,6 +3386,29 @@ mod tests {
     }
 
     #[test]
+    fn meter_port_byte_0xdf_is_escaped_in_subscribe_and_keepalive() {
+        let (mut console, _sender, _addr, mut server) = live_meter_console();
+        console.mtrs.lock_recover().meters.as_mut().unwrap().port = 0xdf01;
+        console.mtrs.lock_recover().active_meter_id = None;
+        console.request_meter(&[Meter::Channel(1)]).unwrap();
+        console.mtrs.lock_recover().keep_alive_meters_timer = Instant::now();
+        console.keep_alive_meters().unwrap();
+
+        server
+            .set_read_timeout(Some(Duration::from_millis(200)))
+            .unwrap();
+        let mut bytes = Vec::new();
+        let mut buf = [0u8; 256];
+        while let Ok(n @ 1..) = server.read(&mut buf) {
+            bytes.extend_from_slice(&buf[..n]);
+        }
+        let mut subscribe = vec![0xdf, 0xd3, 0xd3, 0xdf, 0xde, 0x01, 0xd4, 0, 2];
+        subscribe.extend_from_slice(&[0xdf, 0xde, 0x01, 0xdc, 0xa0, 0, 0xde, 0xdf, 0xd1]);
+        let keepalive = [0xdf, 0xd3, 0xd4, 0, 2, 0xdf, 0xde, 0x01, 0xdf, 0xd1];
+        assert_eq!(bytes, [subscribe.as_slice(), &keepalive].concat());
+    }
+
+    #[test]
     fn meter_wire_table_round_trips_every_family() {
         for meter in [
             Meter::Channel(40),
@@ -3388,7 +3418,7 @@ mod tests {
             Meter::Matrix(8),
             Meter::Dca(16),
             Meter::Fx(16),
-            Meter::Source(16),
+            Meter::Source(18),
             Meter::Output(11),
             Meter::Monitor,
             Meter::Rta,
