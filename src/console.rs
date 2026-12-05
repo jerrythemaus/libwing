@@ -269,6 +269,28 @@ pub struct SessionGap {
     pub state_may_have_changed: bool,
 }
 
+/// Whether the peer closed (FIN or reset) a fresh session within 100 ms. A WING that is
+/// shutting down (SHUTDOWN) accepts a connection and closes it at once; counting that as a
+/// failed attempt makes [`WingConsole::reconnect`] back off and give up instead of reporting
+/// a session that is already dead. The read timeout is reset by the next `read`.
+fn closed_at_once(stream: &TcpStream) -> bool {
+    if stream
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .is_err()
+    {
+        return true;
+    }
+    match stream.peek(&mut [0u8; 1]) {
+        Ok(n) => n == 0,
+        Err(e) => !matches!(
+            e.kind(),
+            std::io::ErrorKind::WouldBlock
+                | std::io::ErrorKind::TimedOut
+                | std::io::ErrorKind::Interrupted
+        ),
+    }
+}
+
 /// Result of a successful [`WingConsole::reconnect`].
 #[derive(Clone, Debug)]
 pub struct ReconnectOutcome {
@@ -433,6 +455,21 @@ impl WingConsole {
         Ok(results)
     }
 
+    /// Connects to the console at `host_or_ip` (port 2222), or to the first console
+    /// [`scan`](Self::scan) finds when `None`.
+    ///
+    /// Console behaviour, observed in WING 3.1.1 firmware (static analysis + emulator, not
+    /// hardware-verified):
+    /// - It serves 24 native connections; the 25th is reset.
+    /// - While it shuts down (SHUTDOWN) it drops every client and closes new connections at
+    ///   once, so connecting or [`reconnect`](Self::reconnect)ing then fails repeatedly.
+    /// - `/$syscfg/tcplock` (SETUP NETWORK's TCP lock) has no effect: clients can still
+    ///   connect, read and write with it on.
+    /// - A change is reported to every client; a write by this client comes back to it only
+    ///   for followers (`$fdr`, `$mute`).
+    /// - Right after power-on it may answer from its default parameter tree before loading
+    ///   the saved state (seen in the emulator only), so values read right after boot can be
+    ///   defaults.
     pub fn connect(host_or_ip: Option<&str>) -> Result<Self> {
         // Discovery's broadcast scan reply already carries firmware; reuse it
         // instead of re-probing. Connecting to an explicit IP has no such
@@ -632,6 +669,10 @@ impl WingConsole {
     /// with it; see [`SessionGap::meters_invalidated`] -- callers must call
     /// [`request_meter`](Self::request_meter) again to resume metering.
     ///
+    /// A console that is shutting down accepts a connection and closes it at once; an attempt
+    /// whose session is closed within 100 ms counts as failed, so `reconnect` backs off and
+    /// gives up instead of returning a dead session.
+    ///
     /// Concurrent calls on several clones are coalesced: a call that had to wait for another
     /// clone's reconnect to finish returns that session instead of replacing it again, with
     /// [`ReconnectOutcome::attempts`] `== 0`.
@@ -662,7 +703,13 @@ impl WingConsole {
         let mut backoff = policy.initial_backoff;
         let mut last_err = Error::ConnectionError;
         for attempt in 1..=policy.max_attempts {
-            match Self::handshake_streams(addr) {
+            match Self::handshake_streams(addr).and_then(|streams| {
+                if closed_at_once(&streams.1) {
+                    Err(Error::ConnectionError)
+                } else {
+                    Ok(streams)
+                }
+            }) {
                 Ok((wsock, rsock)) => {
                     let firmware = Self::probe_firmware(addr.ip(), self.firmware_probe_port);
                     // Close the old read half to wake a clone blocked in `read()`.
@@ -1524,6 +1571,9 @@ impl WingConsole {
         Ok(())
     }
 
+    /// Writes an integer to node `id`. In WING 3.1.1 firmware (static analysis + emulator) an
+    /// integer written to a float parameter is converted to float, and on an enumerated float
+    /// ("fenum") the nearest item is taken.
     pub fn set_int(&mut self, id: i32, value: i32) -> Result<()> {
         self.ensure_stream_usable()?;
         let buf = Self::set_int_message(id, value)?;

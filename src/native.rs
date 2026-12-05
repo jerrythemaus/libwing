@@ -3,6 +3,12 @@
 //! This module owns only byte framing, bounded request decoding, and response
 //! encoding. Console state, request ordering, networking, clocks, and server
 //! lifecycle deliberately belong to the caller.
+//!
+//! What the WING 3.1.1 firmware serves (static analysis + emulator, not hardware-verified):
+//! only channel 1 (binary Audio Engine requests) and channel 3 (meters); channels 0, 2 and
+//! 4-13 are ignored, and text requests on channel 1 get no answer over the network. Token
+//! `0xe0` is accepted and does nothing. Toggle (`0xd8`) and step (`0xd9`) work; a fader steps
+//! through 1,024 positions.
 
 use crate::{Error, Meter, NodeType, Result, WingNodeDef};
 

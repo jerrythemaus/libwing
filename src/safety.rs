@@ -19,6 +19,10 @@
 //! node it's writing (e.g. a phantom-power toggle or a snapshot recall
 //! node) is expected to classify that operation more specifically using the
 //! same [`RiskClass`] taxonomy.
+//!
+//! The console offers no protection of its own here: `/$syscfg/tcplock` (SETUP NETWORK's
+//! TCP lock) has no effect in WING 3.1.1 firmware (static analysis + emulator); clients can
+//! still connect, read and write with it on.
 
 use std::fmt;
 

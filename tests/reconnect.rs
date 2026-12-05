@@ -156,3 +156,31 @@ fn reconnect_completes_while_another_clone_is_blocked_reading() {
         "the interrupted reader must not look like a dropped session"
     );
 }
+
+/// A console shutting down (SHUTDOWN) accepts each connection and closes it at once.
+/// `reconnect` must count that as a failed attempt and give up after backoff, not return a
+/// dead session that a caller's read-fail/reconnect loop would spin on.
+#[test]
+fn reconnect_gives_up_when_every_session_is_closed_at_once() {
+    let (listener, addr) = local_listener();
+    let mut console = WingConsole::connect_addr(addr).unwrap();
+    let (server, _) = listener.accept().unwrap();
+    drop(server);
+    assert!(console.read().is_err());
+
+    let closer = thread::spawn(move || {
+        for _ in 0..3 {
+            drop(listener.accept().unwrap());
+        }
+    });
+    let policy = ReconnectPolicy {
+        max_attempts: 3,
+        initial_backoff: Duration::from_millis(20),
+        max_backoff: Duration::from_millis(200),
+    };
+    assert!(matches!(
+        console.reconnect(&policy).unwrap_err(),
+        Error::ConnectionError
+    ));
+    closer.join().unwrap();
+}

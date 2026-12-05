@@ -71,6 +71,9 @@
   `dannydulai/libwing` are recorded in this change log and in `PROVENANCE.md`, which is the
   fork's statement of modification under Apache-2.0 section 4(b).
 
+- `reconnect` counts a session the console closes within 100 ms as a failed attempt. A WING
+  that is shutting down accepts and closes every connection at once; `reconnect` used to
+  report success, so a read-fail/reconnect loop spun without backoff.
 - `reconnect` no longer deadlocks against `keep_alive` on another clone.
 - `reconnect` keeps the known firmware when its re-probe gets no reply.
 - `dump_subtree` no longer fails on a model the embedded map does not know (newer
@@ -116,6 +119,15 @@
 - Property-map lookups use FNV-1a instead of SipHash and borrow the embedded path strings
   instead of allocating one `String` per entry (`name_to_id` 10 -> 7 ns, id lookups
   14 -> 8 ns, map build about 20% faster). Meter frames decode about 2x faster.
+
+### Documentation
+
+- WING 3.1.1 server behaviour (static analysis + emulator, not hardware-verified) on
+  `connect`, `reconnect`, `set_int`, the `native` module and `safety`: 24 connections (the
+  25th is reset), SHUTDOWN closes every connection, `/$syscfg/tcplock` has no effect, only
+  channels 1 and 3 are served, token `0xe0` is a no-op, integer writes to float parameters
+  are converted, change events reach every client (followers also the sender), and values
+  read right after boot can be defaults.
 
 ## [2.0.0] - 2026-07-05
 

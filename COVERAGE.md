@@ -12,14 +12,14 @@ a v1 gate), **deferred** (out of v1 scope, untouched).
 | Surface | Status | Notes |
 | --- | --- | --- |
 | Discovery (UDP broadcast scan) | implemented | pre-existing, hardened re-broadcast |
-| Native TCP get/set/read | implemented | pre-existing + attended-get layer |
+| Native TCP get/set/read | implemented | pre-existing + attended-get layer; 3.1.1 server limits (24 connections, channels 1/3 only, tcplock inert, int-to-float writes) documented from static analysis + emulator |
 | Embedded property map (per-model) | implemented | 60,748 entries from the full 3.1 WING Rack sweep; consistency + field-fidelity suites |
 | Offline map regeneration (`wingschema embed`) | implemented | reproducible without a console |
 | Model-aware resolution (`Schema`) | implemented | id/path entry points, drift → explicit `Unknown` |
 | Runtime subtree refresh (`LiveSchema`) | implemented | overlay tested offline; live wire path exercised via replay harness only |
 | Firmware metadata + stale-map detection | implemented | baseline pinned at 3.1; unicast firmware probe is **firmware-derived** (unicast `WING?` reply, same tuple as OSC `/?`; unverified on hardware) |
 | Attended get (value/definition, by id/name) | implemented | timeout-bounded, buffers unrelated traffic |
-| Reconnect + session recovery | implemented | localhost-TCP tested; `SessionGap` surfaces losses; adopted by wing-core |
+| Reconnect + session recovery | implemented | localhost-TCP tested; `SessionGap` surfaces losses; adopted by wing-core; a session closed at once (console shutting down) counts as a failed attempt |
 | Typed enum + bulk + dump/restore helpers | implemented | model-first restore ordering |
 | Compatibility-preserving value types | implemented | unknown type/unit/enum preserved, `#[non_exhaustive]` policy |
 | Channel-meter frame decode (all families incl. V2) | spec-derived | layouts from spec pp.97–99; source (18 groups) / output (11 groups) word counts **firmware-derived** (WING 3.1.1 static analysis + emulator); stock WING Rack capture pending |
