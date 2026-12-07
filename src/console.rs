@@ -59,6 +59,10 @@ impl Transport for TcpStream {
     }
 }
 
+/// Subtrees only the custom WING firmware serves; their rows come from
+/// `extensions/wing-firmware.jsonl` (see PROVENANCE.md).
+pub const CUSTOM_FIRMWARE_ROOTS: &[&str] = &["/xf"];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Meter {
     Channel(u8),
@@ -1823,6 +1827,25 @@ impl WingConsole {
     /// `propmap` feature is off.
     pub fn propmap_iter() -> impl Iterator<Item = (&'static str, &'static WingNodeDef)> {
         NAME_TO_DEF.iter()
+    }
+
+    /// Whether `fullname` is a node only the custom WING firmware serves (the rows from
+    /// `extensions/wing-firmware.jsonl`, all under [`CUSTOM_FIRMWARE_ROOTS`]). A stock console
+    /// never sends these.
+    pub fn is_custom_firmware_path(fullname: &str) -> bool {
+        CUSTOM_FIRMWARE_ROOTS.iter().any(|root| {
+            fullname
+                .strip_prefix(root)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        })
+    }
+
+    /// [`propmap_iter`](Self::propmap_iter) without the custom-firmware nodes: the tree a stock
+    /// console serves.
+    pub fn stock_propmap_iter() -> impl Iterator<Item = (&'static str, &'static WingNodeDef)> {
+        NAME_TO_DEF
+            .iter()
+            .filter(|(name, _)| !Self::is_custom_firmware_path(name))
     }
 
     /// Sets up the embedded property map now instead of on first use. The map is a view over

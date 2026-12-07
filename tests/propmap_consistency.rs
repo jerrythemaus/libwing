@@ -110,6 +110,34 @@ fn custom_firmware_rows_are_embedded_with_stock_hash_ids() {
 }
 
 #[test]
+fn extension_rows_are_exactly_the_custom_firmware_subtrees() {
+    let text = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("extensions/wing-firmware.jsonl"),
+    )
+    .unwrap();
+    let extension: HashSet<String> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| {
+            jzon::parse(l).unwrap()["fullname"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    let custom: HashSet<String> = WingConsole::propmap_iter()
+        .filter(|(name, _)| WingConsole::is_custom_firmware_path(name))
+        .map(|(name, _)| name.to_owned())
+        .collect();
+    assert_eq!(custom, extension);
+    assert_eq!(
+        WingConsole::stock_propmap_iter().count() + extension.len(),
+        WingConsole::propmap_len()
+    );
+    assert!(!WingConsole::is_custom_firmware_path("/xfoo"));
+}
+
+#[test]
 fn dynamic_per_model_subtrees_are_present() {
     // These only exist because the embedded map now carries per-model
     // subtrees; the old default-model-only map had none of them.
