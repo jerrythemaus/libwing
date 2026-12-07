@@ -13,6 +13,7 @@ exclude = [
     "wing.jpg",
     "propmap.jsonl",
     "src/propmap.jsonl",
+    "extensions/",
     "dev/",
 ]
 

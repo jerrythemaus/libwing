@@ -111,6 +111,10 @@ live console involved:
 cargo run --example wingschema -- embed propmap.jsonl
 ```
 
+With no arguments, `embed` reads `propmap.jsonl` followed by
+`extensions/wing-firmware.jsonl`, the nodes only the custom WING firmware serves (`/xf`,
+see [PROVENANCE.md](PROVENANCE.md)).
+
 This is how the embedded map in this repo is kept in sync with the full,
 per-model sweep at `propmap.jsonl` — see `tests/propmap_consistency.rs` for the
 checks that guard against the two drifting apart again.

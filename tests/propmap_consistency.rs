@@ -1,9 +1,10 @@
 //! Consistency checks for the embedded property map (U1: R8, R9, R30, R31).
 //!
 //! `src/propmap.bin` and `src/propmap.jsonl` are regenerated from the full,
-//! per-model sweep at `propmap.jsonl` via:
+//! per-model sweep at `propmap.jsonl` plus the custom-firmware rows in
+//! `extensions/` via:
 //!
-//!     cargo run --example wingschema -- embed propmap.jsonl
+//!     cargo run --example wingschema -- embed
 //!
 //! These tests guard against the embedded map silently drifting from that
 //! source sweep again (which is exactly what happened before: the embedded
@@ -19,18 +20,21 @@ use libwing::WingConsole;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-/// The full, per-model sweep that `src/propmap.bin` / `src/propmap.jsonl` are
-/// regenerated from. Excluded from the packaged crate (see Cargo.toml), but
-/// present in the repo checkout that these tests run from.
-fn sweep_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("propmap.jsonl")
+/// Every row the embedded map is built from: the full, per-model sweep, then the
+/// custom-firmware rows (`wingschema`'s `EMBED_SOURCES`). Excluded from the packaged
+/// crate (see Cargo.toml), but present in the repo checkout these tests run from.
+fn sweep_text() -> String {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    ["propmap.jsonl", "extensions/wing-firmware.jsonl"]
+        .iter()
+        .map(|p| std::fs::read_to_string(root.join(p)).expect("embed source present"))
+        .collect()
 }
 
-/// Every `fullname` in the source sweep, in file order (duplicates preserved,
+/// Every `fullname` in the sources, in file order (duplicates preserved,
 /// so callers can tell a genuine duplicate row apart from a merely-large file).
 fn sweep_fullnames() -> Vec<String> {
-    let text = std::fs::read_to_string(sweep_path())
-        .expect("propmap.jsonl sweep file present at crate root");
+    let text = sweep_text();
     text.lines()
         .filter(|l| !l.trim().is_empty())
         .map(|line| {
@@ -96,6 +100,44 @@ fn id_collision_enumerates_all_model_variants() {
 }
 
 #[test]
+fn custom_firmware_rows_are_embedded_with_stock_hash_ids() {
+    // Ids are the stock node hash of the path, as the firmware's tree generator gives them.
+    let xf = WingConsole::name_to_def("/xf").expect("/xf from extensions/wing-firmware.jsonl");
+    assert_eq!(xf.id, 904970713);
+    assert_eq!(WingConsole::name_to_id("/xf/syseq4/on"), Some(-1870259368));
+    let on = WingConsole::name_to_def("/xf/syseq4/on").unwrap();
+    assert_eq!(on.parent_id, WingConsole::name_to_id("/xf/syseq4").unwrap());
+}
+
+#[test]
+fn extension_rows_are_exactly_the_custom_firmware_subtrees() {
+    let text = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("extensions/wing-firmware.jsonl"),
+    )
+    .unwrap();
+    let extension: HashSet<String> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| {
+            jzon::parse(l).unwrap()["fullname"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    let custom: HashSet<String> = WingConsole::propmap_iter()
+        .filter(|(name, _)| WingConsole::is_custom_firmware_path(name))
+        .map(|(name, _)| name.to_owned())
+        .collect();
+    assert_eq!(custom, extension);
+    assert_eq!(
+        WingConsole::stock_propmap_iter().count() + extension.len(),
+        WingConsole::propmap_len()
+    );
+    assert!(!WingConsole::is_custom_firmware_path("/xfoo"));
+}
+
+#[test]
 fn dynamic_per_model_subtrees_are_present() {
     // These only exist because the embedded map now carries per-model
     // subtrees; the old default-model-only map had none of them.
@@ -113,6 +155,17 @@ fn dynamic_per_model_subtrees_are_present() {
     );
 }
 
+/// jzon compares numbers by their decimal digits, and rows written by another JSON encoder
+/// (the custom-firmware rows) spell the same f32 differently. The range floats are
+/// therefore compared by value: both sides re-encoded from the f32 the def stores.
+fn normalize_floats(row: &mut jzon::JsonValue) {
+    for key in ["minfloat", "maxfloat"] {
+        if let Some(v) = row[key].as_f64() {
+            row.insert(key, f64::from(v as f32)).unwrap();
+        }
+    }
+}
+
 #[test]
 fn embedded_defs_round_trip_every_sweep_row_field_for_field() {
     // The offline embed path *reconstructs* each def's wire bytes from the sweep
@@ -121,7 +174,7 @@ fn embedded_defs_round_trip_every_sweep_row_field_for_field() {
     // the sweep rows must reproduce each row exactly — any dropped or mangled
     // field (type, unit, range, steps, enum items, read_only, index) shows up as
     // an inequality here.
-    let text = std::fs::read_to_string(sweep_path()).expect("sweep file present");
+    let text = sweep_text();
     for (lineno, line) in text.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
@@ -134,11 +187,13 @@ fn embedded_defs_round_trip_every_sweep_row_field_for_field() {
         {
             row.insert("items", jzon::JsonValue::new_array()).unwrap();
         }
+        normalize_floats(&mut row);
         let fullname = row["fullname"].as_str().expect("row has fullname");
         let def = WingConsole::name_to_def(fullname)
             .unwrap_or_else(|| panic!("`{fullname}` missing from embedded map"));
         let mut json = def.to_json();
         json.insert("fullname", fullname).unwrap();
+        normalize_floats(&mut json);
         assert_eq!(
             json,
             row,

@@ -100,7 +100,7 @@ mod schema;
 pub use console::{
     encode_binary_values, parse_binary_values, BinaryMismatch, DiscoveryInfo, DumpEntry, Meter,
     NodeDump, NodeValue, ReconnectOutcome, ReconnectPolicy, SessionGap, Transport, VerifyReport,
-    WingConsole,
+    WingConsole, CUSTOM_FIRMWARE_ROOTS,
 };
 pub use helpers::{
     decode_enum, encode_enum, write_enum, EnumDecode, EnumKey, EnumValue, RawEnumValue,
