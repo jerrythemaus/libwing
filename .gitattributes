@@ -1,2 +1,5 @@
 *.pdf filter=lfs diff=lfs merge=lfs -text
 *.jpg filter=lfs diff=lfs merge=lfs -text
+# The property-map sources and the embedded JSON are compared byte for byte (wingschema's
+# canonical-encoder test); a CRLF checkout on Windows would fail it.
+*.jsonl text eol=lf
