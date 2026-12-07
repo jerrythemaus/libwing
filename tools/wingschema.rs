@@ -512,38 +512,44 @@ fn def_from_sweep_row(row: &jzon::JsonValue, parent_id: i32) -> WingNodeDef {
     }
 }
 
+/// The sources the embedded map is built from, in order: the console sweep, then rows for
+/// nodes that only custom firmware serves (`extensions/`, see PROVENANCE.md).
+const EMBED_SOURCES: [&str; 2] = ["propmap.jsonl", "extensions/wing-firmware.jsonl"];
+
 fn embed_from_sweep_to(
-    input_path: &str,
+    input_paths: &[&str],
     json_output_path: &Path,
     bin_output_path: &Path,
 ) -> Result<(), libwing::Error> {
-    let text = std::fs::read_to_string(input_path)?;
-
     // First pass: parse every row once and index by fullname, both to catch
-    // duplicate paths early and to resolve parent ids in the second pass.
+    // duplicate paths early (across all sources) and to resolve parent ids in the
+    // second pass.
     let mut rows = Vec::new();
     let mut id_by_fullname: HashMap<String, i32> = HashMap::new();
-    for (lineno, line) in text.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let row = jzon::parse(line)
-            .unwrap_or_else(|e| panic!("{input_path}:{}: invalid JSON: {e}", lineno + 1));
-        let fullname = row["fullname"]
-            .as_str()
-            .unwrap_or_else(|| panic!("{input_path}:{}: row missing fullname", lineno + 1))
-            .to_string();
-        let id = row["id"]
-            .as_i32()
-            .unwrap_or_else(|| panic!("{input_path}:{}: row missing id", lineno + 1));
-        if let Some(prev_id) = id_by_fullname.insert(fullname.clone(), id) {
-            panic!(
-                "duplicate fullname `{fullname}` in {input_path} (ids {prev_id} and {id}) — \
+    for input_path in input_paths {
+        let text = std::fs::read_to_string(input_path)?;
+        for (lineno, line) in text.lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let row = jzon::parse(line)
+                .unwrap_or_else(|e| panic!("{input_path}:{}: invalid JSON: {e}", lineno + 1));
+            let fullname = row["fullname"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{input_path}:{}: row missing fullname", lineno + 1))
+                .to_string();
+            let id = row["id"]
+                .as_i32()
+                .unwrap_or_else(|| panic!("{input_path}:{}: row missing id", lineno + 1));
+            if let Some(prev_id) = id_by_fullname.insert(fullname.clone(), id) {
+                panic!(
+                    "duplicate fullname `{fullname}` in {input_path} (ids {prev_id} and {id}) — \
                  the embedded map is keyed by fullname, so this would silently drop one entry"
-            );
+                );
+            }
+            rows.push((fullname, line.to_string(), row));
         }
-        rows.push((fullname, line.to_string(), row));
     }
 
     let mut raw = Vec::<u8>::new();
@@ -567,15 +573,16 @@ fn embed_from_sweep_to(
     ])?;
 
     println!(
-        "Embedded {} entries from {input_path} into src/propmap.bin and src/propmap.jsonl",
-        rows.len()
+        "Embedded {} entries from {} into src/propmap.bin and src/propmap.jsonl",
+        rows.len(),
+        input_paths.join(", ")
     );
     Ok(())
 }
 
-fn embed_from_sweep(input_path: &str) -> Result<(), libwing::Error> {
+fn embed_from_sweep(input_paths: &[&str]) -> Result<(), libwing::Error> {
     embed_from_sweep_to(
-        input_path,
+        input_paths,
         Path::new("src/propmap.jsonl"),
         Path::new("src/propmap.bin"),
     )
@@ -641,11 +648,12 @@ fn lookup(query: &str) -> Result<(), libwing::Error> {
 fn main() -> Result<(), libwing::Error> {
     let cli_args: Vec<String> = std::env::args().skip(1).collect();
     if cli_args.first().map(String::as_str) == Some("embed") {
-        let input_path = cli_args
-            .get(1)
-            .map(String::as_str)
-            .unwrap_or("propmap.jsonl");
-        return embed_from_sweep(input_path);
+        let given: Vec<&str> = cli_args[1..].iter().map(String::as_str).collect();
+        return embed_from_sweep(if given.is_empty() {
+            &EMBED_SOURCES
+        } else {
+            &given
+        });
     }
     if cli_args.first().map(String::as_str) == Some("lookup") {
         return match cli_args.get(1) {
@@ -660,15 +668,15 @@ fn main() -> Result<(), libwing::Error> {
     let mut args = Args::new(
         r#"
 Usage: wingschema [-h host] [--yes]
-       wingschema embed [sweep.jsonl]
+       wingschema embed [rows.jsonl ...]
        wingschema lookup <fullname | id | text>
 
    -h host : IP address or hostname of Wing mixer. Default is to discover and connect to the first mixer found.
    --yes   : Skip the interactive confirmation prompt (for automation). The crawl is still
              destructive; only pass this once you've accepted that.
-   embed   : Offline regeneration. Rebuilds src/propmap.bin and src/propmap.jsonl from an
-             existing full-sweep JSONL file (default: propmap.jsonl in the current directory)
-             without connecting to a live console.
+   embed   : Offline regeneration. Rebuilds src/propmap.bin and src/propmap.jsonl from
+             JSONL row files, in order (default: propmap.jsonl, then
+             extensions/wing-firmware.jsonl) without connecting to a live console.
    lookup  : Offline. Prints the embedded property map's definition(s) for a fullname
              (/ch/1/fdr), an id (decimal or 0x hex), or a substring of fullnames, as
              propmap.jsonl-shaped JSON lines. No console needed.
@@ -1027,12 +1035,12 @@ mod restore_tests {
         let source = Path::new(env!("CARGO_MANIFEST_DIR"));
         let json_output = temp.join("propmap.jsonl");
         let bin_output = temp.join("propmap.bin");
-        embed_from_sweep_to(
-            source.join("propmap.jsonl").to_str().unwrap(),
-            &json_output,
-            &bin_output,
-        )
-        .unwrap();
+        let sources: Vec<String> = EMBED_SOURCES
+            .iter()
+            .map(|p| source.join(p).to_str().unwrap().to_owned())
+            .collect();
+        let sources: Vec<&str> = sources.iter().map(String::as_str).collect();
+        embed_from_sweep_to(&sources, &json_output, &bin_output).unwrap();
         // Compare bytes without printing the multi-megabyte generated map on failure.
         assert!(
             std::fs::read(&bin_output).unwrap()
@@ -1060,7 +1068,9 @@ mod restore_tests {
         std::fs::create_dir(&bin_output).unwrap();
         std::fs::write(bin_output.join("keep"), "not replaceable").unwrap();
 
-        assert!(embed_from_sweep_to(sweep.to_str().unwrap(), &json_output, &bin_output).is_err());
+        assert!(
+            embed_from_sweep_to(&[sweep.to_str().unwrap()], &json_output, &bin_output).is_err()
+        );
         assert_eq!(
             std::fs::read_to_string(&json_output).unwrap(),
             "known-good-json\n"

@@ -34,6 +34,10 @@
 
 ### Added
 
+- The embedded property map carries the custom WING firmware's feature nodes (`/xf`,
+  `/xf/syseq4`, `/xf/mjssl`, `/xf/mjd5`; 39 rows from `extensions/wing-firmware.jsonl`, see
+  PROVENANCE.md). `wingschema embed` takes several row files in order and defaults to the
+  sweep plus that file.
 - `Error::Reconnecting`: an operation was interrupted by a reconnect on
   another clone. Retry it; do not reconnect again.
 - `WingNodeData::string_enum_item`: resolves a StringEnum value sent either as an

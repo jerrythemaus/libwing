@@ -72613,3 +72613,42 @@
 {"id":1851705831,"name":"a","longname":"AES50 A CUST","type":"integer","minint":0,"maxint":1,"fullname":"/$globals/custsync/a"}
 {"id":-1690857063,"name":"b","longname":"AES50 B CUST","type":"integer","minint":0,"maxint":1,"fullname":"/$globals/custsync/b"}
 {"id":-1112500581,"name":"c","longname":"AES50 C CUST","type":"integer","minint":0,"maxint":1,"fullname":"/$globals/custsync/c"}
+{"id":904970713,"name":"xf","longname":"FEATURES","type":"node","fullname":"/xf"}
+{"id":2139849750,"name":"syseq4","longname":"SYSTEM EQ 4","type":"node","fullname":"/xf/syseq4"}
+{"id":-1870259368,"name":"on","longname":"EQ","type":"integer","minint":0,"maxint":1,"fullname":"/xf/syseq4/on"}
+{"id":1957109829,"name":"1g","longname":"GAIN 1","type":"linear float","unit":"dB","minfloat":-15,"maxfloat":15,"steps":301,"fullname":"/xf/syseq4/1g"}
+{"id":1152030686,"name":"1f","longname":"FREQ 1","type":"log float","unit":"Hz","minfloat":20,"maxfloat":20000.001953125,"steps":961,"fullname":"/xf/syseq4/1f"}
+{"id":-33348011,"name":"1q","longname":"Q 1","type":"log float","minfloat":0.44200000166893005,"maxfloat":10,"steps":181,"fullname":"/xf/syseq4/1q"}
+{"id":2013485316,"name":"2g","longname":"GAIN 2","type":"linear float","unit":"dB","minfloat":-15,"maxfloat":15,"steps":301,"fullname":"/xf/syseq4/2g"}
+{"id":-123458870,"name":"2f","longname":"FREQ 2","type":"log float","unit":"Hz","minfloat":20,"maxfloat":20000.001953125,"steps":961,"fullname":"/xf/syseq4/2f"}
+{"id":33359956,"name":"2q","longname":"Q 2","type":"log float","minfloat":0.44200000166893005,"maxfloat":10,"steps":181,"fullname":"/xf/syseq4/2q"}
+{"id":-580536696,"name":"3g","longname":"GAIN 3","type":"linear float","unit":"dB","minfloat":-15,"maxfloat":15,"steps":301,"fullname":"/xf/syseq4/3g"}
+{"id":1845916054,"name":"3f","longname":"FREQ 3","type":"log float","unit":"Hz","minfloat":20,"maxfloat":20000.001953125,"steps":961,"fullname":"/xf/syseq4/3f"}
+{"id":1735627160,"name":"3q","longname":"Q 3","type":"log float","minfloat":0.44200000166893005,"maxfloat":10,"steps":181,"fullname":"/xf/syseq4/3q"}
+{"id":-1854695589,"name":"4g","longname":"GAIN 4","type":"linear float","unit":"dB","minfloat":-15,"maxfloat":15,"steps":301,"fullname":"/xf/syseq4/4g"}
+{"id":1635182580,"name":"4f","longname":"FREQ 4","type":"log float","unit":"Hz","minfloat":20,"maxfloat":20000.001953125,"steps":961,"fullname":"/xf/syseq4/4f"}
+{"id":449814187,"name":"4q","longname":"Q 4","type":"log float","minfloat":0.44200000166893005,"maxfloat":10,"steps":181,"fullname":"/xf/syseq4/4q"}
+{"id":1257638236,"name":"mjssl","longname":"MJ-SSL","type":"node","fullname":"/xf/mjssl"}
+{"id":695131151,"name":"ch","longname":"INPUT CHANNEL","type":"integer","minint":0,"maxint":40,"fullname":"/xf/mjssl/ch"}
+{"id":-1706288357,"name":"mjd5","longname":"MJ-D5","type":"node","fullname":"/xf/mjd5"}
+{"id":-1204705769,"name":"ch","longname":"INPUT CHANNEL","type":"integer","minint":0,"maxint":40,"fullname":"/xf/mjd5/ch"}
+{"id":2129547594,"name":"gon","longname":"GATE","type":"integer","minint":0,"maxint":1,"fullname":"/xf/mjd5/gon"}
+{"id":-2094807130,"name":"gthr","longname":"THRESHOLD","type":"linear float","unit":"dB","minfloat":-96,"maxfloat":0,"steps":193,"fullname":"/xf/mjd5/gthr"}
+{"id":-1971006055,"name":"gfloor","longname":"FLOOR","type":"linear float","unit":"dB","minfloat":-96,"maxfloat":0,"steps":193,"fullname":"/xf/mjd5/gfloor"}
+{"id":139582606,"name":"con","longname":"COMPRESSOR","type":"integer","minint":0,"maxint":1,"fullname":"/xf/mjd5/con"}
+{"id":1289998263,"name":"cthr","longname":"THRESHOLD","type":"linear float","unit":"dB","minfloat":-48,"maxfloat":0,"steps":97,"fullname":"/xf/mjd5/cthr"}
+{"id":403566534,"name":"cratio","longname":"RATIO","type":"linear float","minfloat":1,"maxfloat":20,"steps":191,"fullname":"/xf/mjd5/cratio"}
+{"id":-2060633988,"name":"catt","longname":"ATTACK","type":"linear float","unit":"ms","minfloat":0.5,"maxfloat":100,"steps":200,"fullname":"/xf/mjd5/catt"}
+{"id":-947259602,"name":"crel","longname":"RELEASE","type":"linear float","unit":"ms","minfloat":1,"maxfloat":1000,"steps":1000,"fullname":"/xf/mjd5/crel"}
+{"id":687247453,"name":"cmix","longname":"MIX","type":"linear float","unit":"%","minfloat":0,"maxfloat":100,"steps":101,"fullname":"/xf/mjd5/cmix"}
+{"id":54503831,"name":"lon","longname":"LEVELER","type":"integer","minint":0,"maxint":1,"fullname":"/xf/mjd5/lon"}
+{"id":213108489,"name":"lthr","longname":"THRESHOLD","type":"linear float","unit":"dB","minfloat":-48,"maxfloat":0,"steps":97,"fullname":"/xf/mjd5/lthr"}
+{"id":-1082095577,"name":"lrange","longname":"RANGE","type":"linear float","unit":"dB","minfloat":0,"maxfloat":48,"steps":97,"fullname":"/xf/mjd5/lrange"}
+{"id":1736893024,"name":"don","longname":"DE-ESSER","type":"integer","minint":0,"maxint":1,"fullname":"/xf/mjd5/don"}
+{"id":-449588678,"name":"dthr","longname":"THRESHOLD","type":"linear float","unit":"dB","minfloat":-48,"maxfloat":0,"steps":97,"fullname":"/xf/mjd5/dthr"}
+{"id":-1611845897,"name":"drange","longname":"RANGE","type":"linear float","unit":"dB","minfloat":0,"maxfloat":12,"steps":25,"fullname":"/xf/mjd5/drange"}
+{"id":2086386468,"name":"pon","longname":"LIMITER","type":"integer","minint":0,"maxint":1,"fullname":"/xf/mjd5/pon"}
+{"id":2129898736,"name":"pthr","longname":"THRESHOLD","type":"linear float","unit":"dB","minfloat":-48,"maxfloat":0,"steps":97,"fullname":"/xf/mjd5/pthr"}
+{"id":945400955,"name":"prel","longname":"RELEASE","type":"linear float","unit":"ms","minfloat":1,"maxfloat":1000,"steps":1000,"fullname":"/xf/mjd5/prel"}
+{"id":-547033747,"name":"makeup","longname":"OUTPUT GAIN","type":"linear float","unit":"dB","minfloat":-18,"maxfloat":18,"steps":73,"fullname":"/xf/mjd5/makeup"}
+{"id":1779994143,"name":"bypass","longname":"BYPASS","type":"integer","minint":0,"maxint":1,"fullname":"/xf/mjd5/bypass"}
